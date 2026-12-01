@@ -32,9 +32,19 @@ async function exists(path) {
   }
 }
 
+// A packaging host can legitimately have no source tree (the release
+// repository holds only installers). Set ORION_HUD_OPTIONAL=1 there: the app
+// still builds, with an empty HUD folder, instead of failing the build.
+const optional = process.env.ORION_HUD_OPTIONAL === '1';
+
 let missing = 0;
 for (const source of sources) {
   if (!(await exists(source.from))) {
+    if (optional) {
+      console.warn(`Orion: ${source.from} is missing; continuing without it because ORION_HUD_OPTIONAL=1.`);
+      if (source.kind === 'directory') await mkdir(source.to, { recursive: true });
+      continue;
+    }
     console.error(`Orion: ${source.from} is missing, so the HUD cannot be bundled.`);
     missing += 1;
     continue;

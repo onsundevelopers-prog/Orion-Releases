@@ -61,7 +61,7 @@
         ]
       },
       {
-        "from": "../hud",
+        "from": "hud",
         "to": "app/hud",
         "filter": [
           "**/*"

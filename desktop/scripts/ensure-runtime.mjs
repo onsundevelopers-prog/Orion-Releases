@@ -10,6 +10,11 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const runtime = join(here, '..', 'runtime');
 
+// extraResources points at this folder, and electron-builder refuses to package
+// a source that does not exist. On a host without the HUD source tree it stays
+// empty, which packages cleanly.
+mkdirSync(join(here, '..', 'hud'), { recursive: true });
+
 if (existsSync(join(runtime, 'python.exe')) || existsSync(join(runtime, 'bin', 'python3'))) {
   console.log('runtime: an interpreter is already bundled, leaving it alone.');
 } else {

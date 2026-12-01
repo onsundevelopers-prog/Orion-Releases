@@ -78,9 +78,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
 
+          # A packaging host may hold only installers, with no source tree and
+          # therefore no requirements.txt. Fall back to what the services import
+          # directly instead of failing the whole build.
           $requirements = Join-Path (Resolve-Path '..').Path 'requirements.txt'
-          if (-not (Test-Path $requirements)) {
-            throw "requirements.txt was not found at the repository root ($requirements)."
+          if (Test-Path $requirements) {
+            $packages = @('-r', $requirements)
+          } else {
+            Write-Host "No requirements.txt at the repository root; installing the core service dependencies."
+            $packages = @('websockets>=12,<16', 'pqcrypto>=0.3.4', 'cryptography>=42', 'pymodbus>=3.6', 'numpy>=1.26,<3')
           }
 
           $dir = Join-Path $PWD 'runtime'
@@ -107,7 +113,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'get-pip.py failed in the bundled interpreter.' }
           Remove-Item $getpip
 
-          & $python -m pip install --no-warn-script-location --disable-pip-version-check -r $requirements
+          & $python -m pip install --no-warn-script-location --disable-pip-version-check @packages
           if ($LASTEXITCODE -ne 0) { throw 'Installing the service dependencies failed.' }
 
           # Fail here, with the package named, rather than in front of a user on
@@ -118,6 +124,8 @@ jobs:
       - name: Build the Windows installer
         if: runner.os == 'Windows'
         working-directory: desktop
+        env:
+          ORION_HUD_OPTIONAL: "1"
         run: npm run dist:win
 
       - name: Build the macOS disk image
@@ -126,6 +134,7 @@ jobs:
         run: npm run dist:mac
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          ORION_HUD_OPTIONAL: "1"
 
       - name: Keep the build
         uses: actions/upload-artifact@v4
