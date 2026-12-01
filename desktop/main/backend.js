@@ -80,8 +80,12 @@ function findPython() {
     }
   }
 
+  // `py` is the Windows launcher, and it is the only interpreter name present
+  // when Python came from the Microsoft Store or was installed without adding
+  // python.exe to PATH. Without it those machines report "no interpreter".
   return onPath(process.platform === 'win32' ? 'python' : 'python3') ||
-    onPath('python');
+    onPath('python') ||
+    onPath('py');
 }
 
 function probePort(host = C2_HOST, port = C2_PORT, timeout = 700) {
