@@ -17,6 +17,16 @@ on:
   push:
     tags:
       - "v*"
+  # Publishing a release from the GitHub website creates its tag, and this makes
+  # that path build the installers too, so the whole flow works without a local
+  # clone. Publishing a release and pushing its tag can both fire, so the
+  # concurrency group below keeps a single run.
+  release:
+    types: [published]
+
+concurrency:
+  group: desktop-app-${{ github.ref }}
+  cancel-in-progress: true
 
 # write is needed to attach the installers to the release, which is what the
 # download button on the site points at.
