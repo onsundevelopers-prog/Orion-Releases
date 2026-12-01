@@ -1,0 +1,157 @@
+name: Desktop app
+
+# Builds the downloadable Orion desktop application.
+#
+# This is separate from windows-installer.yml, which packages the Python
+# services behind Inno Setup and opens the HUD in a browser. This workflow
+# packages the Electron application (desktop/), which is the one that owns the
+# transparent floating window, the chat and the full app shell.
+#
+# Run it from the Actions tab, or push a tag:  git tag v1.1.0 && git push --tags
+# Artifacts: OrionSetup.exe (NSIS installer, Windows), Orion-<version>-<arch>.dmg
+# (macOS). The build also runs the desktop test suite first, so a broken renderer
+# or protocol change cannot produce an installer.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+  # Publishing a release from the GitHub website creates its tag, and this makes
+  # that path build the installers too, so the whole flow works without a local
+  # clone. Publishing a release and pushing its tag can both fire, so the
+  # concurrency group below keeps a single run.
+  release:
+    types: [published]
+
+concurrency:
+  group: desktop-app-${{ github.ref }}
+  cancel-in-progress: true
+
+# write is needed to attach the installers to the release, which is what the
+# download button on the site points at.
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Test the desktop application
+        working-directory: desktop
+        run: npm test
+
+      - name: Generate the application icons
+        working-directory: desktop
+        shell: bash
+        run: |
+          if command -v python3 >/dev/null 2>&1; then python3 build/generate-icons.py; else python build/generate-icons.py; fi
+
+      # electron-builder ships the application, not an interpreter. Without this
+      # the installed app can only find a Python the user happened to install,
+      # and for most people there is none, so it would start and immediately
+      # report that it cannot run its services. main/backend.js probes
+      # resources/runtime/python.exe first when packaged, which is where this
+      # lands.
+      - name: Bundle the Python runtime
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        env:
+          PY_VER: "3.11.9"
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $requirements = Join-Path (Resolve-Path '..').Path 'requirements.txt'
+          if (-not (Test-Path $requirements)) {
+            throw "requirements.txt was not found at the repository root ($requirements)."
+          }
+
+          $dir = Join-Path $PWD 'runtime'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $PWD 'python-embed.zip'
+          Invoke-WebRequest -Uri "https://www.python.org/ftp/python/$env:PY_VER/python-$env:PY_VER-embed-amd64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Remove-Item $zip
+
+          # The embeddable distribution ships an isolated ._pth file. Leave it
+          # alone and pip cannot see what it installs, and the app cannot import
+          # it at run time either.
+          $pth = Get-ChildItem -Path $dir -Filter 'python*._pth' | Select-Object -First 1
+          if (-not $pth) { throw 'The embeddable interpreter has no ._pth file.' }
+          $lines = @(Get-Content $pth.FullName | ForEach-Object { $_ -replace '^#\s*import site', 'import site' })
+          if ($lines -notcontains 'Lib\site-packages') { $lines += 'Lib\site-packages' }
+          Set-Content -Path $pth.FullName -Value $lines -Encoding ascii
+          New-Item -ItemType Directory -Force -Path (Join-Path $dir 'Lib\site-packages') | Out-Null
+
+          $python = Join-Path $dir 'python.exe'
+          $getpip = Join-Path $PWD 'get-pip.py'
+          Invoke-WebRequest -Uri 'https://bootstrap.pypa.io/get-pip.py' -OutFile $getpip
+          & $python $getpip --no-warn-script-location --disable-pip-version-check
+          if ($LASTEXITCODE -ne 0) { throw 'get-pip.py failed in the bundled interpreter.' }
+          Remove-Item $getpip
+
+          & $python -m pip install --no-warn-script-location --disable-pip-version-check -r $requirements
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the service dependencies failed.' }
+
+          # Fail here, with the package named, rather than in front of a user on
+          # their first launch.
+          & $python -c "import websockets, pqcrypto, cryptography, pymodbus, numpy; print('runtime ready')"
+          if ($LASTEXITCODE -ne 0) { throw 'The bundled interpreter cannot import the service dependencies.' }
+
+      - name: Build the Windows installer
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: Build the macOS disk image
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: npm run dist:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Keep the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Orion-desktop-${{ runner.os }}
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.dmg
+          if-no-files-found: error
+
+      # The site links to releases/latest/download/OrionSetup.zip, so this file
+      # name must never change: /latest only moves to the newest release, it
+      # does not look for a release that happens to contain a given file.
+      - name: Zip the Windows installer under its permanent name
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop/release
+        shell: pwsh
+        run: Compress-Archive -Path OrionSetup.exe -DestinationPath OrionSetup.zip -Force
+
+      # Only on a version tag: this is what moves the download link forward.
+      # A branch push or a manual run builds and tests without publishing.
+      - name: Publish the installers to the releases page
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop/release/OrionSetup.zip
+            desktop/release/*.dmg
+          fail_on_unmatched_files: false

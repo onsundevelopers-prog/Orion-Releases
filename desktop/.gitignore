@@ -1,0 +1,11 @@
+node_modules/
+release/
+dist/
+*.log
+
+# Copied from the repository root by scripts/sync-hud.mjs at build time.
+hud/
+orion_hud.html
+
+# Filled by the Windows CI job with an embeddable interpreter; never committed.
+runtime/
