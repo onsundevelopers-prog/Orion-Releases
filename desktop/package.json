@@ -1,0 +1,122 @@
+{
+  "name": "orion-desktop",
+  "productName": "Orion",
+  "version": "1.0.0",
+  "description": "Orion PQC Core — desktop application",
+  "main": "main/index.js",
+  "author": "Orion",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "sync:hud": "node scripts/sync-hud.mjs",
+    "prestart": "npm run sync:hud",
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "smoke": "electron . --smoke-test",
+    "icons": "python3 build/generate-icons.py",
+    "prepack:dir": "npm run sync:hud",
+    "pack:dir": "electron-builder --dir",
+    "predist:win": "npm run sync:hud",
+    "dist:win": "electron-builder --win",
+    "predist:mac": "npm run sync:hud",
+    "dist:mac": "electron-builder --mac",
+    "predist:linux": "npm run sync:hud",
+    "dist:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "jsdom": "^25.0.1"
+  },
+  "build": {
+    "appId": "com.orion.pqccore",
+    "productName": "Orion",
+    "copyright": "Copyright © Orion",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "hud/**/*",
+      "orion_hud.html",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../",
+        "to": "app",
+        "filter": [
+          "*.py",
+          "orion_hud.html",
+          "orion_radar.html",
+          "Modelfile",
+          "requirements.txt",
+          "voices.json"
+        ]
+      },
+      {
+        "from": "../hud",
+        "to": "app/hud",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../audio",
+        "to": "app/audio",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "OrionSetup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Orion",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "artifactName": "Orion-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png"
+    }
+  }
+}

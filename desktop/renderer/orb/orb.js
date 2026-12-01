@@ -1,0 +1,518 @@
+'use strict';
+
+/*
+ * Floating interface renderer.
+ *
+ * The orb is a small WebGL sphere drawn on a fully transparent canvas, so the
+ * window has no fill of its own. Everything the chat shows comes from the main
+ * process, which owns the single connection to the local Orion service; there
+ * are no canned replies anywhere in this file.
+ */
+
+const bridge = window.orion;
+const canvas = document.getElementById('orbCanvas');
+const stage = document.querySelector('[data-orb]');
+const panel = document.querySelector('[data-chat-panel]');
+const messagesEl = document.getElementById('messages');
+const noticeEl = document.getElementById('notice');
+const composer = document.getElementById('composer');
+const input = document.getElementById('input');
+const sendButton = document.getElementById('send');
+const statusDot = document.getElementById('statusDot');
+const statusLabel = document.getElementById('statusLabel');
+const orbButton = document.getElementById('orbButton');
+const collapseButton = document.getElementById('collapse');
+const openAppButton = document.getElementById('openApp');
+
+const TINTS = {
+  online: [0.35, 0.84, 0.91],
+  connecting: [0.96, 0.77, 0.48],
+  thinking: [0.47, 0.75, 1.0],
+  offline: [0.58, 0.63, 0.67],
+};
+
+const state = {
+  view: 'orb',
+  link: 'offline',
+  tone: 'online',
+  pending: false,
+  messages: [],
+  backendRunning: false,
+  reduceMotion: new URLSearchParams(location.search).get('reduceMotion') === '1',
+};
+
+/* ------------------------------------------------------------- WebGL --- */
+
+const VERTEX_SOURCE = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = aPos;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+const FRAGMENT_SOURCE = `
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uEnergy;
+uniform vec3 uTint;
+varying vec2 vUv;
+
+void main() {
+  vec2 p = vUv;
+  float r = length(p);
+  float edge = 2.0 / min(uRes.x, uRes.y);
+
+  float sphere = 1.0 - smoothstep(0.70 - edge, 0.70 + edge, r);
+  float halo = (1.0 - smoothstep(0.70, 1.02, r)) * 0.30;
+
+  if (sphere <= 0.001 && halo <= 0.002) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+
+  // A sphere normal faked from the flat disc keeps the highlight convincing at
+  // small sizes without any geometry.
+  vec3 n = vec3(p, sqrt(max(0.0, 1.0 - r * r)));
+  vec3 light = normalize(vec3(-0.45, 0.72, 0.55));
+  float diffuse = max(0.0, dot(n, light));
+  float rim = pow(clamp(1.0 - n.z, 0.0, 1.0), 2.1);
+
+  float angle = atan(p.y, p.x);
+  float swirl = sin(angle * 3.0 + r * 9.0 - uTime * 0.85) * 0.5 + 0.5;
+  float veins = smoothstep(0.58, 1.0, swirl) * (0.30 + 0.70 * rim);
+
+  vec3 core = vec3(0.020, 0.045, 0.062);
+  vec3 color = core;
+  color += diffuse * vec3(0.045, 0.095, 0.115);
+  color += rim * uTint * 0.95;
+  color += veins * uTint * 0.28;
+  color += uTint * uEnergy * 0.35 * rim;
+
+  float sphereAlpha = sphere * (0.72 + 0.28 * rim);
+  vec3 haloColor = uTint * (0.55 + 0.45 * uEnergy);
+
+  // Premultiplied output, matching the canvas alpha mode.
+  float alpha = sphereAlpha + halo;
+  vec3 premultiplied = color * sphereAlpha + haloColor * halo;
+
+  gl_FragColor = vec4(premultiplied, alpha);
+}
+`;
+
+let gl = null;
+let program = null;
+let uniforms = {};
+let startTime = performance.now();
+
+function compile(glContext, type, source) {
+  const shader = glContext.createShader(type);
+  glContext.shaderSource(shader, source);
+  glContext.compileShader(shader);
+  if (!glContext.getShaderParameter(shader, glContext.COMPILE_STATUS)) {
+    const log = glContext.getShaderInfoLog(shader);
+    glContext.deleteShader(shader);
+    throw new Error(log || 'shader failed to compile');
+  }
+  return shader;
+}
+
+function initGl() {
+  const glContext = canvas.getContext('webgl', {
+    alpha: true,
+    premultipliedAlpha: true,
+    antialias: true,
+    depth: false,
+    stencil: false,
+    preserveDrawingBuffer: false,
+  });
+  if (!glContext) return false;
+
+  try {
+    const vertex = compile(glContext, glContext.VERTEX_SHADER, VERTEX_SOURCE);
+    const fragment = compile(glContext, glContext.FRAGMENT_SHADER, FRAGMENT_SOURCE);
+    const shaderProgram = glContext.createProgram();
+    glContext.attachShader(shaderProgram, vertex);
+    glContext.attachShader(shaderProgram, fragment);
+    glContext.linkProgram(shaderProgram);
+    if (!glContext.getProgramParameter(shaderProgram, glContext.LINK_STATUS)) {
+      throw new Error(glContext.getProgramInfoLog(shaderProgram) || 'program failed to link');
+    }
+    glContext.useProgram(shaderProgram);
+
+    const buffer = glContext.createBuffer();
+    glContext.bindBuffer(glContext.ARRAY_BUFFER, buffer);
+    glContext.bufferData(
+      glContext.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+      glContext.STATIC_DRAW,
+    );
+    const position = glContext.getAttribLocation(shaderProgram, 'aPos');
+    glContext.enableVertexAttribArray(position);
+    glContext.vertexAttribPointer(position, 2, glContext.FLOAT, false, 0, 0);
+
+    uniforms = {
+      res: glContext.getUniformLocation(shaderProgram, 'uRes'),
+      time: glContext.getUniformLocation(shaderProgram, 'uTime'),
+      energy: glContext.getUniformLocation(shaderProgram, 'uEnergy'),
+      tint: glContext.getUniformLocation(shaderProgram, 'uTint'),
+    };
+
+    glContext.enable(glContext.BLEND);
+    glContext.blendFunc(glContext.ONE, glContext.ONE_MINUS_SRC_ALPHA);
+    glContext.clearColor(0, 0, 0, 0);
+
+    gl = glContext;
+    program = shaderProgram;
+    return true;
+  } catch (error) {
+    console.error('Orion: the orb could not start WebGL.', error.message);
+    return false;
+  }
+}
+
+function resize() {
+  if (!gl) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+  const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+
+let currentTint = TINTS.online.slice();
+
+function frame(now) {
+  if (!gl) return;
+  resize();
+  const seconds = (now - startTime) / 1000;
+
+  const target = TINTS[state.tone] || TINTS.online;
+  for (let i = 0; i < 3; i += 1) {
+    currentTint[i] += (target[i] - currentTint[i]) * 0.06;
+  }
+
+  const motion = state.reduceMotion ? 0 : 1;
+  const idle = Math.sin(seconds * 1.05) * 0.06 + 0.08;
+  const active = state.tone === 'thinking' ? 0.42 + Math.sin(seconds * 5.2) * 0.16 : idle;
+
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(program);
+  gl.uniform2f(uniforms.res, canvas.width, canvas.height);
+  gl.uniform1f(uniforms.time, seconds * motion);
+  gl.uniform1f(uniforms.energy, active);
+  gl.uniform3f(uniforms.tint, currentTint[0], currentTint[1], currentTint[2]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  requestAnimationFrame(frame);
+}
+
+if (initGl()) {
+  requestAnimationFrame(frame);
+  window.addEventListener('resize', resize);
+} else {
+  stage.classList.add('no-webgl');
+}
+
+/* -------------------------------------------------------------- state --- */
+
+function applyStatus() {
+  const effective = state.tone;
+  stage.dataset.state = effective;
+  statusDot.dataset.state = state.link;
+  statusLabel.textContent =
+    state.link === 'online'
+      ? state.pending
+        ? 'Thinking'
+        : 'Ready'
+      : state.link === 'connecting'
+        ? 'Connecting'
+        : 'Offline';
+  panel.setAttribute('aria-hidden', state.view === 'chat' ? 'false' : 'true');
+}
+
+function recomputeTone() {
+  if (state.link === 'offline') state.tone = 'offline';
+  else if (state.link === 'connecting') state.tone = 'connecting';
+  else if (state.pending) state.tone = 'thinking';
+  else state.tone = 'online';
+  applyStatus();
+  renderComposerState();
+}
+
+function setView(view) {
+  state.view = view;
+  document.documentElement.setAttribute('data-view', view);
+  applyStatus();
+  if (view === 'chat') {
+    renderMessages();
+    requestAnimationFrame(() => {
+      scrollToEnd();
+      input.focus();
+    });
+  }
+}
+
+function scrollToEnd() {
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+/* ----------------------------------------------------------- messages --- */
+
+function messageNode(message) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg';
+  wrap.dataset.role = message.role === 'user' ? 'user' : 'assistant';
+  wrap.dataset.id = message.id || '';
+
+  const speaker = document.createElement('div');
+  speaker.className = 'msg-speaker';
+  const label = message.role === 'user' ? 'You' : String(message.speaker || 'Orion');
+  speaker.textContent = label;
+
+  const text = document.createElement('div');
+  text.className = 'msg-text';
+  text.textContent = message.text;
+
+  wrap.append(speaker, text);
+  return wrap;
+}
+
+function renderMessages() {
+  messagesEl.replaceChildren();
+
+  if (state.messages.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    const title = document.createElement('strong');
+    title.textContent = state.link === 'online' ? 'Orion is listening' : 'Orion is not running yet';
+    const body = document.createElement('span');
+    body.textContent =
+      state.link === 'online'
+        ? 'Ask about the grid, switch personas, or request a fault simulation.'
+        : 'Start the local services, then ask Orion anything.';
+    empty.append(title, body);
+    messagesEl.append(empty);
+  } else {
+    const fragment = document.createDocumentFragment();
+    for (const message of state.messages) fragment.append(messageNode(message));
+    messagesEl.append(fragment);
+  }
+
+  if (state.pending) {
+    const thinking = document.createElement('div');
+    thinking.className = 'thinking';
+    thinking.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
+    const label = document.createElement('span');
+    label.textContent = 'Orion is thinking';
+    thinking.append(label);
+    messagesEl.append(thinking);
+  }
+
+  scrollToEnd();
+}
+
+function pushMessage(message) {
+  if (!message || !message.text) return;
+  if (message.id && state.messages.some((existing) => existing.id === message.id)) return;
+  state.messages.push(message);
+  if (state.view !== 'chat') return;
+  const empty = messagesEl.querySelector('.empty');
+  if (empty) empty.remove();
+  const thinking = messagesEl.querySelector('.thinking');
+  const node = messageNode(message);
+  if (thinking) messagesEl.insertBefore(node, thinking);
+  else messagesEl.append(node);
+  scrollToEnd();
+}
+
+/* ------------------------------------------------------------- notice --- */
+
+function showNotice(text, tone = 'error', actionLabel = null, action = null) {
+  noticeEl.replaceChildren();
+  noticeEl.dataset.tone = tone;
+  noticeEl.hidden = false;
+
+  const label = document.createElement('span');
+  label.textContent = text;
+  noticeEl.append(label);
+
+  if (actionLabel && action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = actionLabel;
+    button.addEventListener('click', action);
+    noticeEl.append(button);
+  }
+}
+
+function hideNotice() {
+  noticeEl.hidden = true;
+  noticeEl.replaceChildren();
+}
+
+function renderComposerState() {
+  const canSend = state.link === 'online' && !state.pending;
+  sendButton.disabled = !canSend;
+
+  if (state.link === 'offline') {
+    showNotice("Orion's local service isn't answering on 127.0.0.1:8765.", 'error', 'Start services', async () => {
+      hideNotice();
+      const result = await bridge.startServices();
+      if (!result || !result.ok) {
+        showNotice(result && result.message ? result.message : 'The services could not be started.', 'error', 'Retry', () => bridge.retryLink());
+      } else {
+        bridge.retryLink();
+        hideNotice();
+      }
+    });
+  } else if (state.link === 'connecting') {
+    showNotice('Waiting for the local service…', 'info');
+  } else {
+    hideNotice();
+  }
+}
+
+/* -------------------------------------------------------------- wiring --- */
+
+async function send() {
+  const text = input.value.trim();
+  if (!text) return;
+  if (state.link !== 'online') {
+    renderComposerState();
+    return;
+  }
+  const result = await bridge.sendCommand(text);
+  if (!result || !result.ok) {
+    showNotice(result && result.message ? result.message : 'The message could not be sent.', 'error');
+    return;
+  }
+  input.value = '';
+  autosize();
+  state.pending = true;
+  recomputeTone();
+  renderMessages();
+}
+
+function autosize() {
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight, 104)}px`;
+}
+
+composer.addEventListener('submit', (event) => {
+  event.preventDefault();
+  send();
+});
+
+input.addEventListener('input', autosize);
+input.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    send();
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && state.view === 'chat') {
+    event.preventDefault();
+    bridge.collapse();
+    setView('orb');
+  }
+});
+
+/* Orb: a click opens the chat, a small drag moves the window. */
+let pointerStart = null;
+
+orbButton.addEventListener('pointerdown', async (event) => {
+  if (event.button !== 0) return;
+  if (state.view === 'chat') return;
+  pointerStart = { x: event.screenX, y: event.screenY };
+  bridge.dragStart();
+});
+
+window.addEventListener('pointerup', (event) => {
+  if (!pointerStart) return;
+  const moved = Math.hypot(event.screenX - pointerStart.x, event.screenY - pointerStart.y);
+  pointerStart = null;
+  bridge.dragEnd();
+});
+
+orbButton.addEventListener('click', () => {
+  if (state.view === 'chat') {
+    bridge.collapse();
+    setView('orb');
+    return;
+  }
+  openChat();
+});
+
+async function openChat() {
+  setView('chat');
+  await bridge.expand();
+}
+
+collapseButton.addEventListener('click', async () => {
+  setView('orb');
+  await bridge.collapse();
+});
+
+openAppButton.addEventListener('click', () => {
+  bridge.openApp('console');
+  setView('orb');
+  bridge.collapse();
+});
+
+/* ------------------------------------------------------------ startup --- */
+
+function applySnapshot(snapshot) {
+  if (!snapshot) return;
+  if (Array.isArray(snapshot.history)) state.messages = snapshot.history.slice();
+  if (snapshot.link) {
+    state.link = snapshot.link.state || 'offline';
+    state.pending = Boolean(snapshot.link.pending);
+  }
+  state.backendRunning = Boolean(snapshot.backendRunning);
+  recomputeTone();
+  if (state.view === 'chat') renderMessages();
+}
+
+bridge.onPush((payload) => {
+  if (!payload || !payload.type) return;
+  switch (payload.type) {
+    case 'snapshot':
+      applySnapshot(payload.snapshot);
+      break;
+    case 'link':
+      state.link = payload.link.state;
+      if (state.link !== 'online') state.pending = false;
+      recomputeTone();
+      if (state.view === 'chat') renderMessages();
+      break;
+    case 'message':
+      state.pending = false;
+      recomputeTone();
+      pushMessage(payload.message);
+      break;
+    case 'layout':
+      setView(payload.mode === 'chat' ? 'chat' : 'orb');
+      break;
+    case 'motion':
+      state.reduceMotion = Boolean(payload.reduceMotion);
+      break;
+    default:
+      break;
+  }
+});
+
+(async () => {
+  const snapshot = await bridge.getState();
+  applySnapshot(snapshot);
+  if (state.link === 'online') startTime = performance.now();
+  applyStatus();
+  autosize();
+})();

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" data-view="orb">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'"
+    />
+    <title>Orion</title>
+    <link rel="stylesheet" href="orb.css" />
+  </head>
+  <body>
+    <!-- The only thing in this window is the orb. No panel, no frame, no sheet. -->
+    <div class="stage" data-orb>
+      <canvas class="orb-canvas" id="orbCanvas" aria-hidden="true"></canvas>
+      <div class="orb-fallback" id="orbFallback" aria-hidden="true"></div>
+      <button
+        class="orb-hit"
+        id="orbButton"
+        type="button"
+        aria-label="Open Orion chat"
+        title="Orion"
+      >
+        <span class="sr-only">Open Orion chat</span>
+      </button>
+    </div>
+
+    <section class="panel" data-chat-panel aria-label="Orion chat" aria-hidden="true">
+      <header class="panel-head">
+        <div class="panel-title">
+          <span class="dot" id="statusDot" data-state="offline"></span>
+          <span id="statusLabel">Connecting…</span>
+        </div>
+        <div class="panel-actions">
+          <button class="ghost" id="openApp" type="button" title="Open the full Orion window">
+            Open Orion
+          </button>
+          <button class="icon" id="collapse" type="button" title="Minimise to the orb" aria-label="Minimise to the orb">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M4 8h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="messages" id="messages" role="log" aria-live="polite"></div>
+
+      <div class="notice" id="notice" hidden></div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <textarea
+          id="input"
+          rows="1"
+          placeholder="Ask Orion…"
+          aria-label="Message Orion"
+          spellcheck="true"
+        ></textarea>
+        <button class="send" id="send" type="submit" aria-label="Send message" title="Send">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+            <path
+              d="M8 13V3.6M8 3.6 4 7.6M8 3.6l4 4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+      </form>
+
+      <div class="orb-dock" data-orb-dock aria-hidden="true"></div>
+    </section>
+
+    <script src="orb.js"></script>
+  </body>
+</html>

@@ -1,0 +1,73 @@
+name: Desktop app
+
+# Builds the downloadable Orion desktop application.
+#
+# This is separate from windows-installer.yml, which packages the Python
+# services behind Inno Setup and opens the HUD in a browser. This workflow
+# packages the Electron application (desktop/), which is the one that owns the
+# transparent floating window, the chat and the full app shell.
+#
+# Run it from the Actions tab, or push a tag:  git tag v1.1.0 && git push --tags
+# Artifacts: OrionSetup.exe (NSIS installer, Windows), Orion-<version>-<arch>.dmg
+# (macOS). The build also runs the desktop test suite first, so a broken renderer
+# or protocol change cannot produce an installer.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Test the desktop application
+        working-directory: desktop
+        run: npm test
+
+      - name: Generate the application icons
+        working-directory: desktop
+        shell: bash
+        run: |
+          if command -v python3 >/dev/null 2>&1; then python3 build/generate-icons.py; else python build/generate-icons.py; fi
+
+      - name: Build the Windows installer
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: Build the macOS disk image
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: npm run dist:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Keep the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Orion-desktop-${{ runner.os }}
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.dmg
+          if-no-files-found: error
