@@ -18,6 +18,19 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
+const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+// Implemented here rather than using zlib.crc32, which needs Node 20.15+.
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
 
@@ -69,7 +82,7 @@ function chunk(kind, payload) {
   const header = Buffer.alloc(4);
   header.writeUInt32BE(payload.length, 0);
   const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(zlib.crc32(Buffer.concat([kind, payload])) >>> 0, 0);
+  crc.writeUInt32BE(crc32(Buffer.concat([kind, payload])), 0);
   return Buffer.concat([header, kind, payload, crc]);
 }
 
