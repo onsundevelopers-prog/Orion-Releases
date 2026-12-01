@@ -66,13 +66,6 @@
         "filter": [
           "**/*"
         ]
-      },
-      {
-        "from": "../audio",
-        "to": "app/audio",
-        "filter": [
-          "**/*"
-        ]
       }
     ],
     "win": {
