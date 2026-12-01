@@ -1,0 +1,26 @@
+// electron-builder fails when an extraResources source is missing, so a local
+// build without a bundled interpreter still needs the directory to exist. The
+// Windows CI job fills it with a real runtime; a marker file is what a build
+// with no interpreter gets, and the app reports that honestly instead of
+// pretending it can start.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const runtime = join(here, '..', 'runtime');
+
+if (existsSync(join(runtime, 'python.exe')) || existsSync(join(runtime, 'bin', 'python3'))) {
+  console.log('runtime: an interpreter is already bundled, leaving it alone.');
+} else {
+  mkdirSync(runtime, { recursive: true });
+  writeFileSync(
+    join(runtime, 'NO-INTERPRETER.txt'),
+    'This build has no bundled Python runtime.\n\n' +
+      'The app will look for python.exe on PATH and report that it found none if\n' +
+      'there is not one. The Windows CI job bundles an interpreter; a local build\n' +
+      'can too by placing one in desktop/runtime before packaging.\n',
+    'utf8',
+  );
+  console.log('runtime: no interpreter bundled; wrote NO-INTERPRETER.txt.');
+}

@@ -53,6 +53,58 @@ jobs:
         run: |
           if command -v python3 >/dev/null 2>&1; then python3 build/generate-icons.py; else python build/generate-icons.py; fi
 
+      # electron-builder ships the application, not an interpreter. Without this
+      # the installed app can only find a Python the user happened to install,
+      # and for most people there is none, so it would start and immediately
+      # report that it cannot run its services. main/backend.js probes
+      # resources/runtime/python.exe first when packaged, which is where this
+      # lands.
+      - name: Bundle the Python runtime
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        env:
+          PY_VER: "3.11.9"
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $requirements = Join-Path (Resolve-Path '..').Path 'requirements.txt'
+          if (-not (Test-Path $requirements)) {
+            throw "requirements.txt was not found at the repository root ($requirements)."
+          }
+
+          $dir = Join-Path $PWD 'runtime'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $PWD 'python-embed.zip'
+          Invoke-WebRequest -Uri "https://www.python.org/ftp/python/$env:PY_VER/python-$env:PY_VER-embed-amd64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Remove-Item $zip
+
+          # The embeddable distribution ships an isolated ._pth file. Leave it
+          # alone and pip cannot see what it installs, and the app cannot import
+          # it at run time either.
+          $pth = Get-ChildItem -Path $dir -Filter 'python*._pth' | Select-Object -First 1
+          if (-not $pth) { throw 'The embeddable interpreter has no ._pth file.' }
+          $lines = @(Get-Content $pth.FullName | ForEach-Object { $_ -replace '^#\s*import site', 'import site' })
+          if ($lines -notcontains 'Lib\site-packages') { $lines += 'Lib\site-packages' }
+          Set-Content -Path $pth.FullName -Value $lines -Encoding ascii
+          New-Item -ItemType Directory -Force -Path (Join-Path $dir 'Lib\site-packages') | Out-Null
+
+          $python = Join-Path $dir 'python.exe'
+          $getpip = Join-Path $PWD 'get-pip.py'
+          Invoke-WebRequest -Uri 'https://bootstrap.pypa.io/get-pip.py' -OutFile $getpip
+          & $python $getpip --no-warn-script-location --disable-pip-version-check
+          if ($LASTEXITCODE -ne 0) { throw 'get-pip.py failed in the bundled interpreter.' }
+          Remove-Item $getpip
+
+          & $python -m pip install --no-warn-script-location --disable-pip-version-check -r $requirements
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the service dependencies failed.' }
+
+          # Fail here, with the package named, rather than in front of a user on
+          # their first launch.
+          & $python -c "import websockets, pqcrypto, cryptography, pymodbus, numpy; print('runtime ready')"
+          if ($LASTEXITCODE -ne 0) { throw 'The bundled interpreter cannot import the service dependencies.' }
+
       - name: Build the Windows installer
         if: runner.os == 'Windows'
         working-directory: desktop

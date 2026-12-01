@@ -1,7 +1,7 @@
 {
   "name": "orion-desktop",
   "productName": "Orion",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Orion PQC Core — desktop application",
   "main": "main/index.js",
   "author": "Orion",
@@ -14,9 +14,9 @@
     "test": "node --test test/link.test.js test/ui.test.js",
     "smoke": "electron . --smoke-test",
     "icons": "node scripts/generate-icons.mjs",
-    "prepack:dir": "npm run sync:hud",
+    "prepack:dir": "npm run sync:hud && node scripts/ensure-runtime.mjs",
     "pack:dir": "electron-builder --dir",
-    "predist:win": "npm run sync:hud",
+    "predist:win": "npm run sync:hud && node scripts/ensure-runtime.mjs",
     "dist:win": "electron-builder --win",
     "predist:mac": "npm run sync:hud",
     "dist:mac": "electron-builder --mac",
@@ -63,6 +63,13 @@
       {
         "from": "../hud",
         "to": "app/hud",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "runtime",
+        "to": "runtime",
         "filter": [
           "**/*"
         ]
