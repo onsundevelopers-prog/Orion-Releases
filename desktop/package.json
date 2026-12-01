@@ -13,7 +13,7 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "smoke": "electron . --smoke-test",
-    "icons": "python3 build/generate-icons.py",
+    "icons": "node scripts/generate-icons.mjs",
     "prepack:dir": "npm run sync:hud",
     "pack:dir": "electron-builder --dir",
     "predist:win": "npm run sync:hud",
