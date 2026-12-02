@@ -12,7 +12,59 @@
   <body>
     <!-- The only thing in this window is the orb. No panel, no frame, no sheet. -->
     <div class="stage" data-orb>
-      <canvas class="orb-canvas" id="orbCanvas" aria-hidden="true"></canvas>
+      <!-- The HawkWire mark, the same one the site draws: an ink disc with a
+           four-point paper star, and grain that thickens toward the rim.
+           It is decorative and fully transparent outside the disc. -->
+      <svg
+        class="orb-canvas"
+        id="orbCanvas"
+        viewBox="0 0 200 200"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <defs>
+          <filter id="orbGrainFilter" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse">
+            <feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="5" seed="17" />
+            <feColorMatrix type="saturate" values="0" />
+            <feColorMatrix
+              type="matrix"
+              values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  3 0 0 0 -1"
+            />
+            <feComponentTransfer>
+              <feFuncA type="discrete" tableValues="0 0 0 1" />
+            </feComponentTransfer>
+          </filter>
+          <radialGradient id="orbGrainMask" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0" />
+            <stop offset="52%" stop-color="#FFFFFF" stop-opacity="0" />
+            <stop offset="74%" stop-color="#FFFFFF" stop-opacity="0.16" />
+            <stop offset="90%" stop-color="#FFFFFF" stop-opacity="0.7" />
+            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1" />
+          </radialGradient>
+          <mask id="orbGrainMaskId">
+            <rect width="200" height="200" fill="url(#orbGrainMask)" />
+          </mask>
+          <clipPath id="orbDiscClip">
+            <circle cx="100" cy="100" r="96" />
+          </clipPath>
+        </defs>
+        <g class="orb-outer">
+          <circle cx="100" cy="100" r="96" fill="var(--orb-ink, #0E0E0E)" />
+          <path
+            d="M100 22 Q100 100 178 100 Q100 100 100 178 Q100 100 22 100 Q100 100 100 22 Z"
+            fill="var(--orb-paper, #EFEFEE)"
+          />
+          <g class="orb-grain" clip-path="url(#orbDiscClip)">
+            <rect
+              width="200"
+              height="200"
+              fill="var(--orb-grain, #F6F6F4)"
+              filter="url(#orbGrainFilter)"
+              mask="url(#orbGrainMaskId)"
+            />
+          </g>
+        </g>
+      </svg>
       <div class="orb-fallback" id="orbFallback" aria-hidden="true"></div>
       <button
         class="orb-hit"

@@ -572,3 +572,70 @@ html[data-view='chat'] .orb-hit:hover {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ------------------------------------------------- the HawkWire mark --- */
+
+/*
+ * Geometry is the site's, not an approximation of it: a 200x200 box, a disc of
+ * radius 96 at 100,100, and a star with concave sides and a point at each
+ * cardinal. The palette is fixed unless a parent overrides it, and the whole
+ * thing is transparent outside the disc so the desktop shows through.
+ */
+.orb-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* The SVG mark replaces the WebGL fallback disc. */
+.orb-fallback {
+  display: none;
+}
+
+.orb-grain,
+.orb-outer {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* A slow turn and a slow breath. Both are decorative, so both stop below. */
+.orb-grain {
+  animation: hwor-grain-turn 90s linear infinite;
+}
+
+.orb-outer {
+  animation: hwor-disc-breathe 12s ease-in-out infinite;
+}
+
+@keyframes hwor-grain-turn {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes hwor-disc-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.012);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-grain,
+  .orb-outer {
+    animation: none;
+  }
+}
+
+/* The main process can ask for reduced motion too, whatever the system says. */
+.stage.reduce-motion .orb-grain,
+.stage.reduce-motion .orb-outer {
+  animation: none;
+}
