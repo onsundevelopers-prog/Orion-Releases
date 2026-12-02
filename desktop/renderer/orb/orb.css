@@ -89,45 +89,6 @@ body {
   pointer-events: none;
 }
 
-.orb-fallback {
-  position: absolute;
-  inset: 13%;
-  border-radius: 50%;
-  display: none;
-  /* Matches the shader: white highlight over an iridescent disc, with the same
-     state behaviour through saturation. */
-  background:
-    radial-gradient(circle at 34% 28%, rgb(255 255 255 / 0.8), transparent 30%),
-    conic-gradient(
-      from 210deg,
-      #1b7cff,
-      #8a5cff,
-      #ff3d8b,
-      #ffa22b,
-      #ff5fa8,
-      #1b7cff
-    );
-  box-shadow:
-    inset 0 0 18px rgb(255 255 255 / 0.28),
-    0 0 28px rgb(150 120 255 / 0.5);
-}
-
-.stage[data-state='connecting'] .orb-fallback {
-  filter: saturate(0.55);
-}
-
-.stage[data-state='offline'] .orb-fallback {
-  filter: saturate(0.12);
-}
-
-.stage.no-webgl .orb-canvas {
-  display: none;
-}
-
-.stage.no-webgl .orb-fallback {
-  display: block;
-}
-
 .orb-hit {
   position: absolute;
   inset: 13%;
@@ -152,7 +113,9 @@ body {
   outline-offset: 4px;
 }
 
-/* States pull the orb's tint and motion. */
+/* States pull the orb's tint and motion. The tint reaches the focus ring; the
+   mark itself carries state through how much grain it holds, so the palette
+   never changes. */
 .stage[data-state='offline'] {
   --tint: 148 160 172;
 }
@@ -585,12 +548,6 @@ html[data-view='chat'] .orb-hit:hover {
   display: block;
   width: 100%;
   height: 100%;
-  overflow: visible;
-}
-
-/* The SVG mark replaces the WebGL fallback disc. */
-.orb-fallback {
-  display: none;
 }
 
 .orb-grain,
@@ -638,4 +595,18 @@ html[data-view='chat'] .orb-hit:hover {
 .stage.reduce-motion .orb-grain,
 .stage.reduce-motion .orb-outer {
   animation: none;
+}
+
+/* State without a palette change: offline is almost flat ink, connecting is
+   part-way, and a live link holds the full grain. */
+.orb-grain {
+  transition: opacity 320ms ease;
+}
+
+.stage[data-state='offline'] .orb-grain {
+  opacity: 0.3;
+}
+
+.stage[data-state='connecting'] .orb-grain {
+  opacity: 0.6;
 }
