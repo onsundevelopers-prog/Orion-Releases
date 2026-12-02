@@ -4,8 +4,9 @@
 /*
  * The desktop app starts three Python services from resources/app. Until this
  * guard existed the build copied "*.py" from the repository root, which holds
- * no Python at all, so the sons silent: every installer carried an empty
- * service folder and the app could only report that its services were missing.
+ * no Python at all, so the copy produced nothing and said nothing: every
+ * installer carried an empty service folder and the app could only report that
+ * its services were missing.
  *
  * Two checks, both fatal:
  *   1. the sources in desktop/services/ exist and are not empty;
