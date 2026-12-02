@@ -14,7 +14,12 @@ name: Desktop app
 
 on:
   workflow_dispatch:
+  # Every branch push runs the test job. The installers are only built for a
+  # version tag, a published release or a manual run, so a push costs minutes
+  # rather than a full two-platform packaging run.
   push:
+    branches:
+      - "**"
     tags:
       - "v*"
   # Publishing a release from the GitHub website creates its tag, and this makes
@@ -34,7 +39,34 @@ permissions:
   contents: write
 
 jobs:
+  # Runs on every push, so a broken renderer or protocol change is caught long
+  # before it reaches a tag. This is the same suite `npm test` runs locally.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Test the desktop application
+        working-directory: desktop
+        run: npm test
+
   desktop:
+    # A branch push is answered by the test job above; installers are for a
+    # version tag, a published release or a manual run.
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
+    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -128,10 +160,22 @@ jobs:
           ORION_HUD_OPTIONAL: "1"
         run: npm run dist:win
 
-      - name: Build the macOS disk image
+      # One disk image per architecture, each built with the interpreter for that
+      # architecture. electron-builder copies desktop/runtime into the bundle
+      # verbatim, so a single shared runtime would leave one slice with the other
+      # slice's CPU architecture and its services would not start. Each
+      # dist:mac:<arch> script fetches that architecture's runtime first.
+      - name: Build the macOS disk images
         if: runner.os == 'macOS'
         working-directory: desktop
-        run: npm run dist:mac
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            echo "::group::macOS ${arch}"
+            npm run "dist:mac:${arch}"
+            echo "::endgroup::"
+          done
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           ORION_HUD_OPTIONAL: "1"

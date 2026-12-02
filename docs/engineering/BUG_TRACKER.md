@@ -113,26 +113,42 @@ raises, and `pdu[0]` on an empty PDU raises `IndexError`; both swallowed.
 
 ---
 
-### BUG-007 · P1 · The macOS build ships no Python runtime, so its services cannot start
+### BUG-007 · P1 · Fixed · The macOS build ships no Python runtime, so its services cannot start
 
-**Where:** `.github/workflows/desktop-app.yml` — "Bundle the Python runtime" is
-`if: runner.os == 'Windows'`. `package.json` — `predist:mac` is `npm run sync:hud` only;
-`ensure-runtime.mjs` runs for `prepack:dir` and `predist:win`.
+**Where:** `.github/workflows/desktop-app.yml` — "Bundle the Python runtime" was
+`if: runner.os == 'Windows'`. `package.json` — `predist:mac` was `npm run sync:hud` only;
+`ensure-runtime.mjs` ran for `prepack:dir` and `predist:win`.
 
-**Effect:** the `.dmg` contains `resources/runtime/NO-INTERPRETER.txt` and nothing else.
-`backend.js` probes `resources/runtime/{pythonw.exe,python.exe,bin/python3}`, finds none,
-falls back to `python3` on `PATH`. On a stock Mac there is no `python3` without the Xcode
-command-line tools, so first launch reports "No Python interpreter was found" and the chat
-never connects.
+**Effect:** the `.dmg` contained `resources/runtime/NO-INTERPRETER.txt` and nothing else.
+`backend.js` probes `resources/runtime/{pythonw.exe,python.exe,bin/python3}`, found none,
+fell back to `python3` on `PATH`. On a stock Mac there is no `python3` without the Xcode
+command-line tools, so first launch reported "No Python interpreter was found" and the chat
+never connected.
 
 **Verified by:** reading the workflow condition, the npm scripts and `desktop/runtime/`
-(contains only the marker file).
+(contained only the marker file).
 
 **Why it matters:** we published macOS downloads that cannot perform their primary function
 on a clean machine.
 
-**Fix:** a macOS runtime step (python-build-standalone, arm64 + x64), `ensure-runtime` in
-`predist:mac`, and a CI assertion that the packaged app finds its interpreter.
+**Fixed:** python.org publishes no embeddable macOS build, so the Windows approach could not
+carry over. `desktop/scripts/fetch-runtime.mjs` downloads a pinned, relocatable CPython
+(python-build-standalone `20261201`, CPython 3.11.18 — the same minor as the Windows
+interpreter) for a named platform and architecture, extracts it to `desktop/runtime`, where
+`backend.js` already probes `bin/python3`, installs the service dependencies from
+`requirements.txt` when present and the core set otherwise, and then proves the bundle can
+import what the services actually use. `dist:mac` fetches the host architecture's runtime;
+`dist:mac:arm64` and `dist:mac:x64` each fetch their own. CI builds the two disk images
+separately, because electron-builder copies `runtime/` verbatim and one shared interpreter
+would leave the other slice with the wrong CPU architecture.
+
+**Verified:** download, extraction, dependency install and the import checks were exercised
+end to end on Linux, which uses the same archive layout and the same code path
+(`pqcrypto.kem.ml_kem_768`, `pqcrypto.sign.ml_dsa_87`, `websockets.asyncio.server`,
+`AESGCM` all import from the bundled interpreter). Idempotent re-runs, the arch-change path
+and the unsupported-platform guard were checked. The macOS bundle itself has not been built
+or launched — there is no Apple host here — so the `.dmg` half is reasoned and
+exercised, not observed. BUG-012 still keeps the installed app from starting its services.
 
 ---
 
@@ -168,10 +184,44 @@ Windows in particular has a low default half-open limit.
 
 ---
 
+### BUG-012 · P1 · The packaged application ships neither the service scripts nor the HUD
+
+**Where:** `desktop/package.json` `extraResources` copies `*.py`, `requirements.txt`,
+`orion_hud.html` and `hud/**` from the repository root. None of them exist in this
+repository: `git ls-files '*.py'` returns only `desktop/build/generate-icons.py` and
+`proof/modbus-probe.py`, and the root holds no `hud/` or `orion_hud.html`.
+`scripts/sync-hud.mjs` states the assumption itself — the HUD "stays owned by the repository
+root (hud/ and orion_hud.html)".
+
+**Effect:** `resources/app` in the shipped installer contains no `substation_plc.py`,
+`orion_pqc_server.py` or `alfred_voice.py`, so `backend.js` reports `no-scripts`: "The Orion
+service scripts were not found in ...". This happens on Windows and macOS alike. BUG-007's
+interpreter is necessary but not sufficient — until this is fixed the app has a Python to
+run and nothing to run with it.
+
+**Verified by:** `git ls-files` over the whole repository, `ls -A` at the root, and the
+`extraResources` filters in `package.json`.
+
+**Why it matters:** this is why the installed application's primary function has never
+worked on either platform. It predates BUG-007 and is not caused by it.
+
+**Fix (owner decision, not code):** the services live in the private
+`Jackal447/Orion-PQC-Core`. Either the three service modules plus `hud/` and
+`orion_hud.html` move into this repository — recommended: they are the product, and the app
+cannot ship without them — or CI checks the private repository out with a read token and
+stages the files before `electron-builder` runs. Do not paper over it with stub scripts: a
+stub makes the build succeed and the product silently non-functional.
+
+---
+
 ## Closed
 
-None. Nothing has been fixed yet; Stage 1 closes BUG-001…006 and 011 together by replacing
-the handler.
+None of the Modbus protocol defects have been fixed yet; Stage 1 closes BUG-001…006 and 011
+together by replacing the handler.
+
+- **BUG-007** — macOS builds now carry their own interpreter (see above). The installed app
+  still cannot start its services because of BUG-012, which is a packaging-source decision
+  only the owner can make.
 
 ---
 

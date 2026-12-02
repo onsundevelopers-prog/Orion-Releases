@@ -18,8 +18,9 @@
     "pack:dir": "electron-builder --dir",
     "predist:win": "npm run sync:hud && node scripts/ensure-runtime.mjs",
     "dist:win": "electron-builder --win",
-    "predist:mac": "npm run sync:hud",
-    "dist:mac": "electron-builder --mac",
+    "dist:mac": "npm run sync:hud && node scripts/fetch-runtime.mjs && electron-builder --mac",
+    "dist:mac:arm64": "npm run sync:hud && node scripts/fetch-runtime.mjs --arch=arm64 && electron-builder --mac --arm64",
+    "dist:mac:x64": "npm run sync:hud && node scripts/fetch-runtime.mjs --arch=x64 && electron-builder --mac --x64",
     "predist:linux": "npm run sync:hud",
     "dist:linux": "electron-builder --linux"
   },
@@ -100,11 +101,7 @@
     "mac": {
       "target": [
         {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
+          "target": "dmg"
         }
       ],
       "category": "public.app-category.productivity",
