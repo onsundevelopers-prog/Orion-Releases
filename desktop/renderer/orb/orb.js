@@ -11,7 +11,6 @@
  */
 
 const bridge = window.orion;
-const canvas = document.getElementById('orbCanvas');
 const stage = document.querySelector('[data-orb]');
 const panel = document.querySelector('[data-chat-panel]');
 const messagesEl = document.getElementById('messages');
@@ -342,7 +341,6 @@ bridge.onPush((payload) => {
 (async () => {
   const snapshot = await bridge.getState();
   applySnapshot(snapshot);
-  if (state.link === 'online') startTime = performance.now();
   applyStatus();
   autosize();
 })();
