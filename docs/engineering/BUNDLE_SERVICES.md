@@ -1,8 +1,9 @@
 # Getting the three service modules into the installer
 
-Status: decision needed. Until it is made, packaging now fails on purpose
-(`desktop/scripts/check-bundle.mjs`), because the alternative was an installer
-that installs an app which cannot start anything.
+Status: **implemented** on `fix/packaging-requires-services`. Packaging fails on
+purpose (`desktop/scripts/check-bundle.mjs`) until the staging described below is
+in place, because the alternative was an installer that installs an app which
+cannot start anything.
 
 ## What the installer has to contain
 
@@ -30,6 +31,12 @@ and `voices.json` when present. `voices.json` there is 30,789,387 bytes.
 interpreter instead of a five-package guess. The guess is what produced an
 installer whose services died on `ImportError` while the app reported a port
 timeout.
+
+The list is split per platform without being copied: `requirements.txt` stays the
+single source, `desktop/requirements/windows-only.txt` names the packages that
+only exist on Windows (`comtypes`, `pycaw`), and `fetch-runtime.mjs` installs a
+filtered copy everywhere else (`desktop/scripts/requirements.mjs`). Two full
+lists would drift; an exclusion list cannot.
 
 ## Option 1 — move the services into this repository
 
@@ -91,33 +98,17 @@ Concretely:
 
 1. Create a fine-grained personal access token, or a deploy key, with
    **read-only contents** access to `Jackal447/Orion-PQC-Core` only, and store
-   it as the repository secret `ORION_CORE_TOKEN`.
-2. Add a step before the packaging steps, in `desktop-app.yml`, that checks the
-   pinned revision out into the checkout root:
+   it as the repository secret `ORION_CORE_TOKEN`. Set the repository variable
+   `ORION_CORE_REF` to the tag or commit to ship.
+2. The three staging steps in `desktop-app.yml` do the guard, the checkout and
+   the copy. Read them there: this memo deliberately does not reproduce them,
+   because the version that did had already drifted from the workflow.
 
-   ```yaml
-   - name: Stage the services and HUD from the private core
-     uses: actions/checkout@v4
-     with:
-       repository: Jackal447/Orion-PQC-Core
-       ref: <tag or commit, not main>
-       token: ${{ secrets.ORION_CORE_TOKEN }}
-       path: .orion-core
-   - name: Copy them where electron-builder looks
-     shell: bash
-     run: |
-       set -euo pipefail
-       for f in substation_plc.py orion_pqc_server.py alfred_voice.py orion_hud.html; do
-         cp ".orion-core/$f" "$f"
-       done
-       cp -R .orion-core/hud ./hud
-       cp .orion-core/requirements.txt ./requirements.txt
-   ```
-
-   Note that the checkout would otherwise replace the workspace; `path:` keeps
-   it in a subdirectory, which is why the copy step exists. `voices.json` is
-   deliberately left out of the copy list until someone decides a 30 MB file
-   belongs in an installer.
+   `voices.json` is not staged: no file in the core references that name, and it
+   is 30 MB. The clips the voice service uses live in `voices/` (four .wav files,
+   about 1.4 MB), which `package.json` does not copy today and `check-bundle.mjs`
+   therefore does not require. If the voice service fails at runtime, the app now
+   reports its exit code and the end of its `.err.log`.
 3. Keep `check-bundle.mjs` where it is. It is the gate that turns a botched
    staging step into a red build instead of a silent, broken installer, and it
    runs on every packaging path (`prepack:dir`, `predist:win`, `dist:mac`,

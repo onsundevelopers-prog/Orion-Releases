@@ -10,6 +10,10 @@ const { app } = require('electron');
 const C2_HOST = '127.0.0.1';
 const C2_PORT = 8765;
 const STARTUP_TIMEOUT_MS = 45000;
+// Every child exiting is not the same as "nothing will ever listen": a service
+// can hand off to a detached worker and exit 0. The port gets this long to
+// appear before the result is called a crash.
+const EXIT_GRACE_MS = 4000;
 
 // Same order the shipped launcher uses: the simulator and the server first so
 // the HUD has telemetry by the time it connects, then the voice engine.
@@ -113,9 +117,12 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TAIL_LINES = 12;
 const TAIL_CHARS = 1200;
 
-function readTail(file) {
+function readTail(file, from = 0) {
   try {
-    const text = fs.readFileSync(file, 'utf8').trimEnd();
+    // `from` is the size of the log before this run started. The logs are
+    // appended to across runs, so without it a user who fixes a dependency and
+    // presses Start again is shown the traceback from the run they just fixed.
+    const text = (from > 0 ? fs.readFileSync(file, 'utf8').slice(from) : fs.readFileSync(file, 'utf8')).trimEnd();
     if (!text) return '';
     return text.split(/\r?\n/).slice(-TAIL_LINES).join('\n').slice(-TAIL_CHARS);
   } catch {
@@ -135,7 +142,7 @@ function describeExits(runs) {
   return runs
     .map((run) => {
       const how = run.signal ? `was killed by ${run.signal}` : `exited with code ${run.exitCode}`;
-      const detail = readTail(run.stderr) || readTail(run.stdout);
+      const detail = readTail(run.stderr, run.errFrom) || readTail(run.stdout, run.outFrom);
       const file = path.basename(run.stderr);
       return detail
         ? `${run.script} ${how}. Last lines of ${file}:\n${detail}`
@@ -237,10 +244,14 @@ class Backend {
       pid: null,
       exitCode: null,
       signal: null,
+      errFrom: 0,
+      outFrom: 0,
     }));
 
     for (const run of runs) {
       try {
+        run.errFrom = fs.existsSync(run.stderr) ? fs.statSync(run.stderr).size : 0;
+        run.outFrom = fs.existsSync(run.stdout) ? fs.statSync(run.stdout).size : 0;
         const out = fs.openSync(run.stdout, 'a');
         const err = fs.openSync(run.stderr, 'a');
         const child = spawn(python, ['-u', path.join(appDir, run.script)], {
@@ -288,8 +299,20 @@ class Backend {
     }
 
     if (runs.every(exited)) {
-      this.lastError = describeExits(runs);
-      return { ok: false, reason: 'crash', message: this.lastError, status: await this.status() };
+      const graceDeadline = Date.now() + EXIT_GRACE_MS;
+      while (Date.now() < graceDeadline) {
+        if (await probePort()) {
+          this.lastError = null;
+          return { ok: true, alreadyRunning: false, status: await this.status() };
+        }
+        await delay(400);
+      }
+      const clean = runs.every((run) => run.exitCode === 0 && !run.signal);
+      const tail = describeExits(runs);
+      this.lastError = clean
+        ? `Every service exited with code 0, but nothing is listening on ${C2_HOST}:${C2_PORT}.\n\n${tail}`
+        : tail;
+      return { ok: false, reason: clean ? 'exited' : 'crash', message: this.lastError, status: await this.status() };
     }
 
     this.lastError = `Orion started the services, but ${C2_HOST}:${C2_PORT} did not answer within ${STARTUP_TIMEOUT_MS / 1000}s.`;

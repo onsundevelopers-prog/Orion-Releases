@@ -57,8 +57,7 @@
           "orion_hud.html",
           "orion_radar.html",
           "Modelfile",
-          "requirements.txt",
-          "voices.json"
+          "requirements.txt"
         ]
       },
       {

@@ -28,7 +28,7 @@ export function readExclusions(text) {
 }
 
 /**
- * The requirement lines to install for `platform`.
+ * The requirement lines to install, given the names this platform must skip.
  *
  * Everything is kept, comments and options included, except lines whose
  * distribution is in `excluded` — which the caller leaves empty on Windows.

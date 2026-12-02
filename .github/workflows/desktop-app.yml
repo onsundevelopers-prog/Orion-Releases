@@ -210,7 +210,11 @@ jobs:
 
           # Fail here, with the package named, rather than in front of a user on
           # their first launch.
-          & $python -c "import websockets, pqcrypto, cryptography, pymodbus, numpy; print('runtime ready')"
+          # Everything the services import at start-up, not just the five the old
+          # fallback installed. comtypes and pycaw are checked for presence rather
+          # than imported: their import touches COM, which needs an audio endpoint
+          # a CI runner may not have.
+          & $python -c "import websockets, pqcrypto, cryptography, pymodbus, numpy, mss, PIL, psutil, sounddevice, faster_whisper, kokoro_onnx; import importlib.util as u; missing = [m for m in ('comtypes', 'pycaw') if u.find_spec(m) is None]; print('runtime ready' if not missing else 'missing: ' + ', '.join(missing)); raise SystemExit(1 if missing else 0)"
           if ($LASTEXITCODE -ne 0) { throw 'The bundled interpreter cannot import the service dependencies.' }
 
       # ORION_HUD_OPTIONAL is deliberately not set here. It exists for a
@@ -277,7 +281,10 @@ jobs:
               "$py" --version
               # The services import these, so an interpreter without them is not
               # working even though it starts.
-              "$py" -c 'import websockets, pqcrypto, cryptography, pymodbus, numpy; print("service imports ok")'
+              # The macOS runtime has everything except comtypes and pycaw, so
+              # the check is the list that actually ships here. sounddevice needs
+              # PortAudio, which is one of the things this is here to catch.
+              "$py" -c 'import websockets, pqcrypto, cryptography, pymodbus, numpy, mss, PIL, psutil, sounddevice, faster_whisper, kokoro_onnx; print("service imports ok")'
             else
               echo "note: $dmg targets $want and this runner is $host, so it cannot be executed here."
             fi

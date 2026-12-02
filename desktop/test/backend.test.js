@@ -10,8 +10,8 @@
  * whole time.
  *
  * No real Python and no window are involved: ORION_PYTHON points at a shell
- * script that writes a line to stderr and exits 7, which is exactly the shape of
- * an ImportError at import time.
+ * script whose exit code and output the tests control, which is exactly the
+ * shape of an ImportError at import time.
  */
 
 const test = require('node:test');
@@ -46,15 +46,21 @@ for (const name of ['substation_plc.py', 'orion_pqc_server.py', 'alfred_voice.py
   fs.writeFileSync(path.join(appDir, name), '# fixture, never executed\n');
 }
 
-const fakePython = path.join(tmp, 'fake-python');
-fs.writeFileSync(
-  fakePython,
-  '#!/bin/sh\necho "ImportError: No module named comtypes" >&2\nexit 7\n',
-  { mode: 0o755 },
-);
-process.env.ORION_PYTHON = fakePython;
+/** An interpreter that writes RUN_TAG to stderr and exits with FAIL_CODE. */
+function fakeInterpreter(name, failCode) {
+  const file = path.join(tmp, name);
+  fs.writeFileSync(
+    file,
+    `#!/bin/sh\necho "ImportError: No module named comtypes (\${RUN_TAG:-no-tag})" >&2\nexit ${failCode}\n`,
+    { mode: 0o755 },
+  );
+  return file;
+}
 
 test('a service that dies reports its exit code and stderr instead of a bare timeout', async () => {
+  process.env.ORION_PYTHON = fakeInterpreter('fake-failing', 7);
+  process.env.RUN_TAG = 'first-run';
+
   const started = Date.now();
   const result = await new Backend().start();
   const elapsed = Date.now() - started;
@@ -64,9 +70,11 @@ test('a service that dies reports its exit code and stderr instead of a bare tim
 
   assert.match(result.message, /orion_pqc_server\.py exited with code 7/);
   assert.match(result.message, /ImportError: No module named comtypes/);
+  assert.match(result.message, /first-run/);
   assert.doesNotMatch(result.message, /did not answer within/, 'the old message hid the cause');
 
-  assert.ok(elapsed < 10000, `answered in ${elapsed}ms rather than waiting out 45s`);
+  // 45s of waiting is the behaviour this replaced; a few seconds of grace is not.
+  assert.ok(elapsed < 15000, `answered in ${elapsed}ms`);
 
   const runs = result.status.runs;
   assert.strictEqual(runs.length, 3, 'every service is accounted for');
@@ -75,4 +83,33 @@ test('a service that dies reports its exit code and stderr instead of a bare tim
     ['alfred_voice.py', 'orion_pqc_server.py', 'substation_plc.py'],
   );
   assert.ok(runs.every((run) => run.exitCode === 7), 'each exit code is reported');
+});
+
+test('a second start does not quote the previous run\'s traceback', async () => {
+  process.env.ORION_PYTHON = fakeInterpreter('fake-failing', 7);
+
+  process.env.RUN_TAG = 'run-one';
+  const first = await new Backend().start();
+  assert.match(first.message, /run-one/, 'the first run reports itself');
+
+  process.env.RUN_TAG = 'run-two';
+  const second = await new Backend().start();
+  assert.match(second.message, /run-two/, 'the second run reports itself');
+  assert.doesNotMatch(
+    second.message,
+    /run-one/,
+    'the log is appended to, so the report must start where this run began',
+  );
+});
+
+test('a clean exit is reported as an exit, not as a crash', async () => {
+  process.env.ORION_PYTHON = fakeInterpreter('fake-clean', 0);
+  process.env.RUN_TAG = 'clean-run';
+
+  const result = await new Backend().start();
+
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.reason, 'exited', 'exit code 0 is not a crash');
+  assert.match(result.message, /exited with code 0/);
+  assert.match(result.message, /nothing is listening/, 'the consequence is stated');
 });

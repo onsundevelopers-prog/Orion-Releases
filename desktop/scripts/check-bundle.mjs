@@ -12,8 +12,8 @@
  * electron-builder runs, and the build stops with the missing paths named.
  *
  * The paths are the ones electron-builder actually reads:
- *   extraResources  ../*.py, ../orion_hud.html  ->  Resources/app
- *   extraResources  hud/**                       ->  Resources/app/hud
+ *   extraResources  ../*.py, ../requirements.txt, ../orion_hud.html -> Resources/app
+ *   extraResources  hud/** (the copy sync-hud.mjs makes)            -> Resources/app/hud
  */
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
@@ -50,6 +50,14 @@ if (!existsSync(hudDir)) {
 const requirements = join(repoRoot, 'requirements.txt');
 if (!existsSync(requirements)) {
   problems.push(`requirements.txt missing: ${requirements}`);
+}
+
+// electron-builder packages desktop/hud, which sync-hud.mjs copies from the
+// repository root. Checking only the source would pass a bundle with an empty
+// interface, so both are checked.
+const packagedHud = join(appRoot, 'hud');
+if (!existsSync(packagedHud) || readdirSync(packagedHud).length === 0) {
+  problems.push(`the HUD copy that gets packaged is missing or empty: ${packagedHud}`);
 }
 
 const hudPage = join(repoRoot, 'orion_hud.html');
