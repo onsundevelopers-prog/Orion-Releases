@@ -154,6 +154,25 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path OrionSetup.exe -DestinationPath OrionSetup.zip -Force
 
+      # The macOS images need permanent names for the same reason: the site
+      # links to a fixed file, and /latest moves between releases rather than
+      # searching for whichever release happens to hold a given file.
+      - name: Name the disk images for the permanent links
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop/release
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            src=$(ls Orion-*-${arch}.dmg 2>/dev/null | head -n 1 || true)
+            if [ -z "$src" ]; then
+              echo "::error::No ${arch} disk image was built, so the download link for it would break."
+              exit 1
+            fi
+            cp "$src" "OrionSetup-${arch}.dmg"
+            echo "OrionSetup-${arch}.dmg <- $src"
+          done
+
       # Only on a version tag: this is what moves the download link forward.
       # A branch push or a manual run builds and tests without publishing.
       - name: Publish the installers to the releases page
