@@ -153,11 +153,13 @@ jobs:
           & $python -c "import websockets, pqcrypto, cryptography, pymodbus, numpy; print('runtime ready')"
           if ($LASTEXITCODE -ne 0) { throw 'The bundled interpreter cannot import the service dependencies.' }
 
+      # ORION_HUD_OPTIONAL is deliberately not set here. It exists for a
+      # packaging host with no source tree, and setting it is exactly how an
+      # installer came to ship with no services and no HUD. checkout of a
+      # repository that lacks them must fail the build instead.
       - name: Build the Windows installer
         if: runner.os == 'Windows'
         working-directory: desktop
-        env:
-          ORION_HUD_OPTIONAL: "1"
         run: npm run dist:win
 
       # One disk image per architecture, each built with the interpreter for that
@@ -178,7 +180,57 @@ jobs:
           done
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          ORION_HUD_OPTIONAL: "1"
+
+      # A disk image is only useful if the interpreter inside it runs. The build
+      # logs cannot show that: electron-builder copies desktop/runtime verbatim
+      # and never executes it. Mount each image, find the interpreter where
+      # main/backend.js looks for it, and run it from inside the mounted bundle.
+      # An image whose slice cannot run on this runner (the other CPU
+      # architecture) is checked structurally instead, and says so.
+      - name: Verify each disk image contains a working interpreter
+        if: runner.os == 'macOS'
+        working-directory: desktop/release
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; return 1; }
+
+          verify() {
+            local dmg="$1" want="$2" mnt py arches host
+            mnt=$(mktemp -d)
+            hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mnt" >/dev/null
+            # Something below always detaches the image, including on failure.
+            trap 'hdiutil detach "$mnt" -quiet || true' RETURN
+
+            py=$(find "$mnt" -path '*/Contents/Resources/runtime/bin/python3' -type f | head -n 1)
+            [ -n "$py" ] || { fail "$dmg has no Contents/Resources/runtime/bin/python3"; return 1; }
+            [ -x "$py" ] || { fail "$dmg: $py is not executable"; return 1; }
+
+            arches=$(lipo -archs "$py")
+            case " $arches " in
+              *" $want "*) echo "$dmg: interpreter slice $want present ($arches)" ;;
+              *) fail "$dmg: interpreter is $arches, expected $want"; return 1 ;;
+            esac
+
+            host=$(uname -m)
+            if [ "$host" = "$want" ]; then
+              "$py" --version
+              # The services import these, so an interpreter without them is not
+              # working even though it starts.
+              "$py" -c 'import websockets, pqcrypto, cryptography, pymodbus, numpy; print("service imports ok")'
+            else
+              echo "note: $dmg targets $want and this runner is $host, so it cannot be executed here."
+            fi
+          }
+
+          for pair in "arm64:arm64" "x64:x86_64"; do
+            arch=${pair%%:*}; want=${pair##*:}
+            dmg=$(ls Orion-*-${arch}.dmg 2>/dev/null | head -n 1 || true)
+            [ -n "$dmg" ] || { fail "no ${arch} disk image was built, so nothing can be verified"; continue; }
+            echo "::group::${dmg}"
+            verify "$dmg" "$want" || exit 1
+            echo "::endgroup::"
+          done
 
       - name: Keep the build
         uses: actions/upload-artifact@v4
