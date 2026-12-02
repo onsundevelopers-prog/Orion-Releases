@@ -1,0 +1,574 @@
+/*
+ * The floating window has no background of any kind: html, body and the stage
+ * are fully transparent so the desktop shows through, and nothing here draws a
+ * rectangle behind the orb.
+ */
+:root {
+  --tint: 89 215 232;
+  --tint-warm: 246 196 122;
+  --ink: 231 240 247;
+  --muted: 142 163 180;
+  --stroke: 150 190 215;
+  --panel: 12 17 23;
+  --danger: 248 156 148;
+  color-scheme: dark;
+  font-synthesis: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, system-ui, sans-serif;
+  color: rgb(var(--ink));
+}
+
+body {
+  position: relative;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- orb --- */
+
+.stage {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 112px;
+  height: 112px;
+  background: transparent;
+  transition:
+    width 170ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    height 170ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    right 170ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    bottom 170ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  z-index: 3;
+  animation: arrive 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.orb-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: transparent;
+  transition: transform 170ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  transform-origin: 100% 100%;
+  pointer-events: none;
+}
+
+.orb-fallback {
+  position: absolute;
+  inset: 13%;
+  border-radius: 50%;
+  display: none;
+  /* Matches the shader: white highlight over an iridescent disc, with the same
+     state behaviour through saturation. */
+  background:
+    radial-gradient(circle at 34% 28%, rgb(255 255 255 / 0.8), transparent 30%),
+    conic-gradient(
+      from 210deg,
+      #1b7cff,
+      #8a5cff,
+      #ff3d8b,
+      #ffa22b,
+      #ff5fa8,
+      #1b7cff
+    );
+  box-shadow:
+    inset 0 0 18px rgb(255 255 255 / 0.28),
+    0 0 28px rgb(150 120 255 / 0.5);
+}
+
+.stage[data-state='connecting'] .orb-fallback {
+  filter: saturate(0.55);
+}
+
+.stage[data-state='offline'] .orb-fallback {
+  filter: saturate(0.12);
+}
+
+.stage.no-webgl .orb-canvas {
+  display: none;
+}
+
+.stage.no-webgl .orb-fallback {
+  display: block;
+}
+
+.orb-hit {
+  position: absolute;
+  inset: 13%;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.orb-hit:hover {
+  transform: scale(1.045);
+}
+
+.orb-hit:active {
+  transform: scale(0.975);
+}
+
+.orb-hit:focus-visible {
+  outline: 2px solid rgb(var(--tint) / 0.85);
+  outline-offset: 4px;
+}
+
+/* States pull the orb's tint and motion. */
+.stage[data-state='offline'] {
+  --tint: 148 160 172;
+}
+
+.stage[data-state='connecting'] {
+  --tint: 246 196 122;
+}
+
+.stage[data-state='thinking'] {
+  --tint: 120 190 255;
+}
+
+.stage[data-state='listening'] {
+  --tint: 126 236 178;
+}
+
+/* -------------------------------------------------------------- panel --- */
+
+.panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid rgb(var(--stroke) / 0.16);
+  background:
+    linear-gradient(168deg, rgb(20 28 36 / 0.92), rgb(9 13 18 / 0.94));
+  backdrop-filter: blur(22px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 rgb(220 240 255 / 0.06),
+    0 22px 60px rgb(0 0 0 / 0.55);
+  opacity: 0;
+  transform: translateY(8px) scale(0.985);
+  transform-origin: 100% 100%;
+  transition:
+    opacity 150ms ease,
+    transform 190ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+html[data-view='chat'] .panel {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+html[data-view='chat'] .stage {
+  width: 52px;
+  height: 52px;
+  right: 12px;
+  bottom: 10px;
+}
+
+html[data-view='chat'] .orb-canvas {
+  transform: scale(0.46);
+}
+
+html[data-view='chat'] .orb-hit {
+  cursor: default;
+}
+
+html[data-view='chat'] .orb-hit:hover {
+  transform: none;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px 9px 14px;
+  border-bottom: 1px solid rgb(var(--stroke) / 0.09);
+  -webkit-app-region: drag;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: rgb(var(--muted));
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--muted));
+  box-shadow: 0 0 0 0 rgb(var(--tint) / 0.4);
+}
+
+.dot[data-state='online'] {
+  background: rgb(var(--tint));
+  animation: breathe 2.6s ease-in-out infinite;
+}
+
+.dot[data-state='connecting'] {
+  background: rgb(var(--tint-warm));
+  animation: breathe 1.2s ease-in-out infinite;
+}
+
+.dot[data-state='offline'] {
+  background: rgb(var(--danger));
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(var(--tint) / 0.35);
+    opacity: 0.75;
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgb(var(--tint) / 0);
+    opacity: 1;
+  }
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+.ghost {
+  appearance: none;
+  border: 1px solid rgb(var(--stroke) / 0.18);
+  background: rgb(var(--stroke) / 0.06);
+  color: rgb(var(--ink) / 0.86);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  padding: 4px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.ghost:hover {
+  background: rgb(var(--stroke) / 0.13);
+  border-color: rgb(var(--stroke) / 0.3);
+}
+
+.icon {
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgb(var(--muted));
+  cursor: pointer;
+}
+
+.icon:hover {
+  color: rgb(var(--ink));
+  background: rgb(var(--stroke) / 0.1);
+}
+
+/* ----------------------------------------------------------- messages --- */
+
+.messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 14px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--stroke) / 0.22) transparent;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.messages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.messages::-webkit-scrollbar-thumb {
+  background: rgb(var(--stroke) / 0.2);
+  border-radius: 999px;
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 100%;
+  animation: rise 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.msg-speaker {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgb(var(--muted) / 0.8);
+}
+
+.msg-text {
+  font-size: 12.8px;
+  line-height: 1.5;
+  color: rgb(var(--ink) / 0.94);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msg[data-role='user'] {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.msg[data-role='user'] .msg-text {
+  padding: 7px 10px;
+  border-radius: 11px 11px 3px 11px;
+  background: rgb(var(--tint) / 0.12);
+  border: 1px solid rgb(var(--tint) / 0.16);
+}
+
+.msg[data-role='assistant'] .msg-text {
+  padding-left: 1px;
+}
+
+.empty {
+  margin: auto;
+  text-align: center;
+  padding: 18px 8px;
+  color: rgb(var(--muted));
+  font-size: 12px;
+  line-height: 1.55;
+  max-width: 260px;
+}
+
+.empty strong {
+  display: block;
+  color: rgb(var(--ink) / 0.9);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+}
+
+.thinking {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0 6px;
+  color: rgb(var(--muted));
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.thinking i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: blink 1.1s ease-in-out infinite;
+}
+
+.thinking i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.thinking i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------- notice --- */
+
+.notice {
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgb(var(--danger) / 0.28);
+  background: rgb(var(--danger) / 0.09);
+  color: rgb(var(--ink) / 0.9);
+  font-size: 11.5px;
+  line-height: 1.45;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.notice[data-tone='info'] {
+  border-color: rgb(var(--stroke) / 0.2);
+  background: rgb(var(--stroke) / 0.07);
+}
+
+.notice button {
+  appearance: none;
+  flex: none;
+  border-radius: 6px;
+  border: 1px solid rgb(var(--stroke) / 0.24);
+  background: rgb(var(--stroke) / 0.1);
+  color: rgb(var(--ink));
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.notice button:hover {
+  background: rgb(var(--stroke) / 0.18);
+}
+
+/* ----------------------------------------------------------- composer --- */
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid rgb(var(--stroke) / 0.08);
+}
+
+.composer textarea {
+  flex: 1;
+  min-height: 34px;
+  max-height: 104px;
+  resize: none;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgb(var(--stroke) / 0.16);
+  background: rgb(4 7 10 / 0.55);
+  color: rgb(var(--ink));
+  font: inherit;
+  font-size: 12.8px;
+  line-height: 1.4;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+  transition: border-color 140ms ease;
+}
+
+.composer textarea::placeholder {
+  color: rgb(var(--muted) / 0.72);
+}
+
+.composer textarea:focus {
+  border-color: rgb(var(--tint) / 0.42);
+}
+
+.composer textarea:disabled {
+  opacity: 0.55;
+}
+
+.send {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid rgb(var(--tint) / 0.28);
+  background: rgb(var(--tint) / 0.14);
+  color: rgb(var(--tint));
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    transform 140ms ease;
+}
+
+.send:hover:not(:disabled) {
+  background: rgb(var(--tint) / 0.24);
+}
+
+.send:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.send:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.orb-dock {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

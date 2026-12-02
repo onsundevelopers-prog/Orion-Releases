@@ -1,0 +1,15 @@
+# Packages the bundled Python runtime installs for the Orion services.
+#
+# Both build paths use this file: the Windows CI step installs it into the
+# embeddable interpreter, and scripts/fetch-runtime.mjs installs it into the
+# macOS runtime it downloads. One list, so the two platforms cannot drift.
+#
+# cryptography is capped below 49 because 49.0.0 and later publish macOS arm64
+# wheels only. The Intel slice of the macOS build then falls back to building
+# from source, which needs a Rust x86_64 target the runner does not have, and
+# the release fails. 48.0.1 is the last version with a universal2 wheel.
+cryptography>=42,<49
+numpy>=1.26,<3
+pqcrypto>=0.3.4
+pymodbus>=3.6
+websockets>=12,<16

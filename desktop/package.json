@@ -1,0 +1,133 @@
+{
+  "name": "orion-desktop",
+  "productName": "Orion",
+  "version": "1.0.7",
+  "description": "Orion PQC Core — desktop application",
+  "main": "main/index.js",
+  "author": "Orion",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "sync:hud": "node scripts/sync-hud.mjs",
+    "prestart": "npm run sync:hud",
+    "start": "electron .",
+    "test": "node --test test/link.test.js test/ui.test.js && node scripts/check-services.mjs",
+    "check:services": "node scripts/check-services.mjs",
+    "smoke": "electron . --smoke-test",
+    "icons": "node scripts/generate-icons.mjs",
+    "prepack:dir": "npm run sync:hud && node scripts/ensure-runtime.mjs",
+    "pack:dir": "electron-builder --dir",
+    "postpack:dir": "node scripts/check-services.mjs",
+    "predist:win": "npm run sync:hud && node scripts/ensure-runtime.mjs",
+    "dist:win": "electron-builder --win",
+    "postdist:win": "node scripts/check-services.mjs",
+    "dist:mac": "npm run sync:hud && node scripts/fetch-runtime.mjs && electron-builder --mac",
+    "postdist:mac": "node scripts/check-services.mjs",
+    "dist:mac:arm64": "npm run sync:hud && node scripts/fetch-runtime.mjs --arch=arm64 && electron-builder --mac --arm64",
+    "postdist:mac:arm64": "node scripts/check-services.mjs",
+    "dist:mac:x64": "npm run sync:hud && node scripts/fetch-runtime.mjs --arch=x64 && electron-builder --mac --x64",
+    "postdist:mac:x64": "node scripts/check-services.mjs",
+    "predist:linux": "npm run sync:hud",
+    "dist:linux": "electron-builder --linux",
+    "postdist:linux": "node scripts/check-services.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "jsdom": "^25.0.1"
+  },
+  "build": {
+    "appId": "com.orion.pqccore",
+    "productName": "Orion",
+    "copyright": "Copyright © Orion",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "hud/**/*",
+      "orion_hud.html",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "services",
+        "to": "app",
+        "filter": [
+          "*.py"
+        ]
+      },
+      {
+        "from": "../",
+        "to": "app",
+        "filter": [
+          "*.py",
+          "orion_hud.html",
+          "orion_radar.html",
+          "Modelfile",
+          "requirements.txt",
+          "voices.json"
+        ]
+      },
+      {
+        "from": "hud",
+        "to": "app/hud",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "runtime",
+        "to": "runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "OrionSetup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Orion",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg"
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "artifactName": "Orion-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png"
+    }
+  }
+}

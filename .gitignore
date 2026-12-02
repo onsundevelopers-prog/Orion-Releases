@@ -1,0 +1,14 @@
+# This repository is public. These paths are working copies, not content.
+
+# Snapshots of the private source repository (Jackal447/Orion-PQC-Core) and an
+# abandoned prototype. Publishing them here would disclose private source.
+/upstream/
+/fold/
+
+# Verification scratch: dependency trees (52 MB) and copies of private source
+# and personal imagery. The reproducible probe is the one file worth versioning.
+/proof/*
+!/proof/modbus-probe.py
+
+__pycache__/
+*.pyc

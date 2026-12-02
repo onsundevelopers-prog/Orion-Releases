@@ -1,0 +1,229 @@
+name: Desktop app
+
+# Builds the downloadable Orion desktop application.
+#
+# This is separate from windows-installer.yml, which packages the Python
+# services behind Inno Setup and opens the HUD in a browser. This workflow
+# packages the Electron application (desktop/), which is the one that owns the
+# transparent floating window, the chat and the full app shell.
+#
+# Run it from the Actions tab, or push a tag:  git tag v1.1.0 && git push --tags
+# Artifacts: OrionSetup.exe (NSIS installer, Windows), Orion-<version>-<arch>.dmg
+# (macOS). The build also runs the desktop test suite first, so a broken renderer
+# or protocol change cannot produce an installer.
+
+on:
+  workflow_dispatch:
+  # Every branch push runs the test job. The installers are only built for a
+  # version tag, a published release or a manual run, so a push costs minutes
+  # rather than a full two-platform packaging run.
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  # Publishing a release from the GitHub website creates its tag, and this makes
+  # that path build the installers too, so the whole flow works without a local
+  # clone. Publishing a release and pushing its tag can both fire, so the
+  # concurrency group below keeps a single run.
+  release:
+    types: [published]
+
+concurrency:
+  group: desktop-app-${{ github.ref }}
+  cancel-in-progress: true
+
+# write is needed to attach the installers to the release, which is what the
+# download button on the site points at.
+permissions:
+  contents: write
+
+jobs:
+  # Runs on every push, so a broken renderer or protocol change is caught long
+  # before it reaches a tag. This is the same suite `npm test` runs locally.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Test the desktop application
+        working-directory: desktop
+        run: npm test
+
+  desktop:
+    # A branch push is answered by the test job above; installers are for a
+    # version tag, a published release or a manual run.
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Test the desktop application
+        working-directory: desktop
+        run: npm test
+
+      - name: Generate the application icons
+        working-directory: desktop
+        shell: bash
+        run: |
+          if command -v python3 >/dev/null 2>&1; then python3 build/generate-icons.py; else python build/generate-icons.py; fi
+
+      # electron-builder ships the application, not an interpreter. Without this
+      # the installed app can only find a Python the user happened to install,
+      # and for most people there is none, so it would start and immediately
+      # report that it cannot run its services. main/backend.js probes
+      # resources/runtime/python.exe first when packaged, which is where this
+      # lands.
+      - name: Bundle the Python runtime
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        env:
+          PY_VER: "3.11.9"
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # A packaging host may hold only installers, with no source tree and
+          # therefore no requirements.txt. Fall back to what the services import
+          # directly instead of failing the whole build.
+          $requirements = Join-Path (Resolve-Path '..').Path 'requirements.txt'
+          if (Test-Path $requirements) {
+            $packages = @('-r', $requirements)
+          } else {
+            Write-Host "No requirements.txt at the repository root; installing the core service dependencies."
+            $packages = @('websockets>=12,<16', 'pqcrypto>=0.3.4', 'cryptography>=42', 'pymodbus>=3.6', 'numpy>=1.26,<3')
+          }
+
+          $dir = Join-Path $PWD 'runtime'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $PWD 'python-embed.zip'
+          Invoke-WebRequest -Uri "https://www.python.org/ftp/python/$env:PY_VER/python-$env:PY_VER-embed-amd64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Remove-Item $zip
+
+          # The embeddable distribution ships an isolated ._pth file. Leave it
+          # alone and pip cannot see what it installs, and the app cannot import
+          # it at run time either.
+          $pth = Get-ChildItem -Path $dir -Filter 'python*._pth' | Select-Object -First 1
+          if (-not $pth) { throw 'The embeddable interpreter has no ._pth file.' }
+          $lines = @(Get-Content $pth.FullName | ForEach-Object { $_ -replace '^#\s*import site', 'import site' })
+          if ($lines -notcontains 'Lib\site-packages') { $lines += 'Lib\site-packages' }
+          Set-Content -Path $pth.FullName -Value $lines -Encoding ascii
+          New-Item -ItemType Directory -Force -Path (Join-Path $dir 'Lib\site-packages') | Out-Null
+
+          $python = Join-Path $dir 'python.exe'
+          $getpip = Join-Path $PWD 'get-pip.py'
+          Invoke-WebRequest -Uri 'https://bootstrap.pypa.io/get-pip.py' -OutFile $getpip
+          & $python $getpip --no-warn-script-location --disable-pip-version-check
+          if ($LASTEXITCODE -ne 0) { throw 'get-pip.py failed in the bundled interpreter.' }
+          Remove-Item $getpip
+
+          & $python -m pip install --no-warn-script-location --disable-pip-version-check @packages
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the service dependencies failed.' }
+
+          # Fail here, with the package named, rather than in front of a user on
+          # their first launch.
+          & $python -c "import websockets, pqcrypto, cryptography, pymodbus, numpy; print('runtime ready')"
+          if ($LASTEXITCODE -ne 0) { throw 'The bundled interpreter cannot import the service dependencies.' }
+
+      - name: Build the Windows installer
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        env:
+          ORION_HUD_OPTIONAL: "1"
+        run: npm run dist:win
+
+      # One disk image per architecture, each built with the interpreter for that
+      # architecture. electron-builder copies desktop/runtime into the bundle
+      # verbatim, so a single shared runtime would leave one slice with the other
+      # slice's CPU architecture and its services would not start. Each
+      # dist:mac:<arch> script fetches that architecture's runtime first.
+      - name: Build the macOS disk images
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            echo "::group::macOS ${arch}"
+            npm run "dist:mac:${arch}"
+            echo "::endgroup::"
+          done
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          ORION_HUD_OPTIONAL: "1"
+
+      - name: Keep the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Orion-desktop-${{ runner.os }}
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.dmg
+          if-no-files-found: error
+
+      # The site links to releases/latest/download/OrionSetup.zip, so this file
+      # name must never change: /latest only moves to the newest release, it
+      # does not look for a release that happens to contain a given file.
+      - name: Zip the Windows installer under its permanent name
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop/release
+        shell: pwsh
+        run: Compress-Archive -Path OrionSetup.exe -DestinationPath OrionSetup.zip -Force
+
+      # The macOS images need permanent names for the same reason: the site
+      # links to a fixed file, and /latest moves between releases rather than
+      # searching for whichever release happens to hold a given file.
+      - name: Name the disk images for the permanent links
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop/release
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            src=$(ls Orion-*-${arch}.dmg 2>/dev/null | head -n 1 || true)
+            if [ -z "$src" ]; then
+              echo "::error::No ${arch} disk image was built, so the download link for it would break."
+              exit 1
+            fi
+            cp "$src" "OrionSetup-${arch}.dmg"
+            echo "OrionSetup-${arch}.dmg <- $src"
+          done
+
+      # Only on a version tag: this is what moves the download link forward.
+      # A branch push or a manual run builds and tests without publishing.
+      - name: Publish the installers to the releases page
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop/release/OrionSetup.zip
+            desktop/release/*.dmg
+          fail_on_unmatched_files: false

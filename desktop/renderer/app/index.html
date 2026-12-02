@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src 'self'; connect-src 'none'"
+    />
+    <title>Orion</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header class="titlebar" id="titlebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Orion</span>
+        <span class="brand-sub">PQC Core</span>
+      </div>
+      <div class="conn" id="connPill" data-state="offline">
+        <span class="dot"></span>
+        <span id="connText">Offline</span>
+      </div>
+    </header>
+
+    <div class="shell">
+      <nav class="sidebar" aria-label="Sections">
+        <div class="nav-group">
+          <button class="nav is-active" type="button" data-pane="console" aria-current="page">
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path
+                d="M2.5 3.5h11v7.5h-6L4 14v-3H2.5z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.2"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>Console</span>
+          </button>
+          <button class="nav" type="button" data-pane="hud">
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.4" fill="none" stroke="currentColor" stroke-width="1.2" />
+              <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+              <path d="M8 1.2v2M8 12.8v2M1.2 8h2M12.8 8h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+            </svg>
+            <span>Live HUD</span>
+          </button>
+          <button class="nav" type="button" data-pane="settings">
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.2" />
+              <path
+                d="M8 1.6v1.7M8 12.7v1.7M2.5 8H1M15 8h-1.5M4.1 4.1 2.9 2.9M13.1 13.1l-1.2-1.2M11.9 4.1l1.2-1.2M2.9 13.1l1.2-1.2"
+                stroke="currentColor"
+                stroke-width="1.2"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span>Settings</span>
+          </button>
+        </div>
+
+        <div class="sidebar-foot">
+          <button class="orb-link" type="button" id="showOrb">
+            <span class="orb-glyph" aria-hidden="true"></span>
+            <span>Show floating orb</span>
+          </button>
+          <p class="shortcut"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></p>
+        </div>
+      </nav>
+
+      <main class="content">
+        <section class="pane" data-pane-view="console">
+          <div class="pane-head">
+            <div>
+              <h1 data-view-name>Console</h1>
+              <p class="pane-sub">One conversation, shared with the floating orb.</p>
+            </div>
+            <button class="quiet" type="button" id="clearHistory">Clear</button>
+          </div>
+
+          <div class="conversation" id="consoleMessages" role="log" aria-live="polite"></div>
+
+          <div class="console-status" id="consoleStatus" hidden></div>
+
+          <form class="composer" id="consoleComposer" autocomplete="off">
+            <textarea id="consoleInput" rows="1" placeholder="Ask Orion…" aria-label="Message Orion"></textarea>
+            <button class="send" type="submit" id="consoleSend" aria-label="Send message" title="Send">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                <path
+                  d="M8 13V3.6M8 3.6 4 7.6M8 3.6l4 4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </form>
+        </section>
+
+        <section class="pane" data-pane-view="hud" hidden>
+          <div class="pane-head">
+            <div>
+              <h1 data-view-name>Live HUD</h1>
+              <p class="pane-sub">The tactical display, driven by the same local service.</p>
+            </div>
+            <span class="tag" id="hudTag">Not loaded</span>
+          </div>
+
+          <div class="hud-wrap">
+            <iframe
+              id="hudFrame"
+              class="hud-frame"
+              title="Orion tactical HUD"
+              data-src="../../orion_hud.html"
+            ></iframe>
+            <div class="hud-cover" id="hudCover">
+              <div class="hud-cover-inner">
+                <h2>HUD paused</h2>
+                <p id="hudCoverText">Start the local service to bring the tactical display online.</p>
+                <div class="row">
+                  <button class="primary" type="button" id="hudStart">Start local services</button>
+                  <button class="quiet" type="button" id="hudLoad">Load anyway</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="pane" data-pane-view="settings" hidden>
+          <div class="pane-head">
+            <div>
+              <h1 data-view-name>Settings</h1>
+              <p class="pane-sub">Preferences are stored on this machine.</p>
+            </div>
+          </div>
+
+          <div class="settings-scroll">
+            <section class="card">
+              <h2>Startup</h2>
+              <label class="switch-row">
+                <span>
+                  <strong>Open Orion at login</strong>
+                  <small>Starts the floating orb when you sign in.</small>
+                </span>
+                <input type="checkbox" id="optLogin" />
+              </label>
+              <label class="switch-row">
+                <span>
+                  <strong>Start local services when Orion opens</strong>
+                  <small>Runs the Python server, simulator and voice engine.</small>
+                </span>
+                <input type="checkbox" id="optServices" />
+              </label>
+            </section>
+
+            <section class="card">
+              <h2>Floating interface</h2>
+              <label class="switch-row">
+                <span>
+                  <strong>Show the floating orb</strong>
+                  <small>Hide it to keep only the tray entry.</small>
+                </span>
+                <input type="checkbox" id="optOrb" />
+              </label>
+              <label class="switch-row">
+                <span>
+                  <strong>Reduce motion</strong>
+                  <small>Stops the idle animation and shortens transitions.</small>
+                </span>
+                <input type="checkbox" id="optMotion" />
+              </label>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Local service</h2>
+                <button class="quiet" type="button" id="svcRefresh">Refresh</button>
+              </div>
+              <dl class="facts">
+                <div><dt>Endpoint</dt><dd id="factEndpoint">127.0.0.1:8765</dd></div>
+                <div><dt>Status</dt><dd id="factStatus">—</dd></div>
+                <div><dt>Interpreter</dt><dd id="factPython" class="wrap">—</dd></div>
+                <div><dt>Application folder</dt><dd id="factAppDir" class="wrap">—</dd></div>
+                <div><dt>Logs</dt><dd id="factLogs" class="wrap">—</dd></div>
+              </dl>
+              <p class="error" id="svcError" hidden></p>
+              <div class="row">
+                <button class="primary" type="button" id="svcStart">Start services</button>
+                <button class="quiet" type="button" id="svcStop">Stop services</button>
+              </div>
+            </section>
+
+            <section class="card">
+              <h2>Onboarding</h2>
+              <p class="card-copy">
+                Setup only runs once. Start it again if you change machines or want to recheck the local service.
+              </p>
+              <button class="quiet" type="button" id="replayOnboarding">Run setup again</button>
+            </section>
+
+            <section class="card">
+              <h2>About</h2>
+              <dl class="facts">
+                <div><dt>Version</dt><dd id="factVersion">—</dd></div>
+                <div><dt>Platform</dt><dd id="factPlatform">—</dd></div>
+              </dl>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="onboarding" data-onboarding hidden>
+      <div class="onboard-card" role="dialog" aria-modal="true" aria-labelledby="onboardTitle">
+        <div class="onboard-progress" id="onboardProgress" aria-hidden="true"></div>
+        <div class="onboard-body" id="onboardBody"></div>
+        <div class="onboard-actions" id="onboardActions"></div>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
