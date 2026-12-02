@@ -11,7 +11,7 @@
     "sync:hud": "node scripts/sync-hud.mjs",
     "prestart": "npm run sync:hud",
     "start": "electron .",
-    "test": "node --test test/link.test.js test/ui.test.js",
+    "test": "node --test test/link.test.js test/ui.test.js test/backend.test.js",
     "smoke": "electron . --smoke-test",
     "icons": "node scripts/generate-icons.mjs",
     "prepack:dir": "npm run sync:hud && node scripts/check-bundle.mjs && node scripts/ensure-runtime.mjs",

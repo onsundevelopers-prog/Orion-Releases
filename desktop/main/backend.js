@@ -108,6 +108,42 @@ function probePort(host = C2_HOST, port = C2_PORT, timeout = 700) {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// How much of a service's own error output is worth showing. A Python
+// traceback ends with the line that matters, so the tail is the useful part.
+const TAIL_LINES = 12;
+const TAIL_CHARS = 1200;
+
+function readTail(file) {
+  try {
+    const text = fs.readFileSync(file, 'utf8').trimEnd();
+    if (!text) return '';
+    return text.split(/\r?\n/).slice(-TAIL_LINES).join('\n').slice(-TAIL_CHARS);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * One line per service: how it died and the end of what it wrote to stderr.
+ *
+ * This exists because the app used to wait the full startup timeout and report
+ * "did not answer within 45s" no matter why, which is the same message for a
+ * missing dependency, a syntax error and a port that is genuinely slow. The
+ * exit code and the traceback are the only things that tell them apart.
+ */
+function describeExits(runs) {
+  return runs
+    .map((run) => {
+      const how = run.signal ? `was killed by ${run.signal}` : `exited with code ${run.exitCode}`;
+      const detail = readTail(run.stderr) || readTail(run.stdout);
+      const file = path.basename(run.stderr);
+      return detail
+        ? `${run.script} ${how}. Last lines of ${file}:\n${detail}`
+        : `${run.script} ${how} and wrote nothing to ${file}.`;
+    })
+    .join('\n\n');
+}
+
 /**
  * Supervises the local Python services behind the app.
  *
@@ -120,6 +156,8 @@ class Backend {
     this.pids = [];
     this.logs = logDirectory();
     this.lastError = null;
+    // What each service did on the last start(): pid, exit code, signal.
+    this.runs = [];
   }
 
   childEnv() {
@@ -159,6 +197,12 @@ class Backend {
       scripts,
       missing: scripts.filter((script) => !script.present).map((script) => script.name),
       running: this.pids.length > 0,
+      runs: this.runs.map((run) => ({
+        script: run.script,
+        pid: run.pid,
+        exitCode: run.exitCode,
+        signal: run.signal,
+      })),
       logs: this.logs,
       error: this.lastError,
       platform: `${os.platform()} ${os.release()}`,
@@ -186,43 +230,66 @@ class Backend {
 
     const env = this.childEnv();
     const failures = [];
+    const runs = available.map((service) => ({
+      script: service.script,
+      stdout: path.join(this.logs, `${service.log}.log`),
+      stderr: path.join(this.logs, `${service.log}.err.log`),
+      pid: null,
+      exitCode: null,
+      signal: null,
+    }));
 
-    for (const service of available) {
-      const stdout = path.join(this.logs, `${service.log}.log`);
-      const stderr = path.join(this.logs, `${service.log}.err.log`);
+    for (const run of runs) {
       try {
-        const out = fs.openSync(stdout, 'a');
-        const err = fs.openSync(stderr, 'a');
-        const child = spawn(python, ['-u', path.join(appDir, service.script)], {
+        const out = fs.openSync(run.stdout, 'a');
+        const err = fs.openSync(run.stderr, 'a');
+        const child = spawn(python, ['-u', path.join(appDir, run.script)], {
           cwd: appDir,
           env,
           stdio: ['ignore', out, err],
           windowsHide: true,
         });
+        run.pid = child.pid || null;
         child.once('error', (error) => {
-          failures.push(`${service.script}: ${error.message}`);
+          failures.push(`${run.script}: ${error.message}`);
+          // A process that never ran is not a process that exited with 0.
+          if (run.exitCode === null) run.exitCode = 'spawn-error';
         });
-        child.once('exit', () => {
+        child.once('exit', (code, signal) => {
+          run.exitCode = code;
+          run.signal = signal;
           this.pids = this.pids.filter((pid) => pid !== child.pid);
         });
         if (child.pid) this.pids.push(child.pid);
       } catch (error) {
-        failures.push(`${service.script}: ${error.message}`);
+        failures.push(`${run.script}: ${error.message}`);
+        if (run.exitCode === null) run.exitCode = 'spawn-error';
       }
     }
+
+    this.runs = runs;
 
     if (this.pids.length === 0) {
       this.lastError = failures.join('; ') || 'The services could not be started.';
       return { ok: false, reason: 'spawn-failed', message: this.lastError, status: await this.status() };
     }
 
+    const exited = (run) => run.exitCode !== null || run.signal !== null;
     const deadline = Date.now() + STARTUP_TIMEOUT_MS;
     while (Date.now() < deadline) {
       if (await probePort()) {
         this.lastError = null;
         return { ok: true, alreadyRunning: false, status: await this.status() };
       }
+      // Everything has already died. Waiting out the clock cannot open the
+      // port, and the reason is already on disk.
+      if (runs.every(exited)) break;
       await delay(400);
+    }
+
+    if (runs.every(exited)) {
+      this.lastError = describeExits(runs);
+      return { ok: false, reason: 'crash', message: this.lastError, status: await this.status() };
     }
 
     this.lastError = `Orion started the services, but ${C2_HOST}:${C2_PORT} did not answer within ${STARTUP_TIMEOUT_MS / 1000}s.`;

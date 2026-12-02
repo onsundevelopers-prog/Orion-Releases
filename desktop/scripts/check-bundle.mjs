@@ -45,6 +45,13 @@ if (!existsSync(hudDir)) {
   problems.push(`HUD directory is empty: ${hudDir}`);
 }
 
+// electron-builder copies it into Resources/app and the packaged interpreter is
+// installed from it. Without it the services cannot import their dependencies.
+const requirements = join(repoRoot, 'requirements.txt');
+if (!existsSync(requirements)) {
+  problems.push(`requirements.txt missing: ${requirements}`);
+}
+
 const hudPage = join(repoRoot, 'orion_hud.html');
 if (!existsSync(hudPage)) {
   problems.push(`HUD page missing: ${hudPage}`);

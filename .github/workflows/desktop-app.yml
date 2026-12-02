@@ -110,16 +110,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
 
-          # A packaging host may hold only installers, with no source tree and
-          # therefore no requirements.txt. Fall back to what the services import
-          # directly instead of failing the whole build.
+          # The services' real dependency list, or nothing. The five-package
+          # fallback that used to live here could not know about mss,
+          # sounddevice, comtypes, pycaw, faster-whisper or kokoro-onnx, so the
+          # installer it produced started every service straight into an
+          # ImportError.
           $requirements = Join-Path (Resolve-Path '..').Path 'requirements.txt'
-          if (Test-Path $requirements) {
-            $packages = @('-r', $requirements)
-          } else {
-            Write-Host "No requirements.txt at the repository root; installing the core service dependencies."
-            $packages = @('websockets>=12,<16', 'pqcrypto>=0.3.4', 'cryptography>=42', 'pymodbus>=3.6', 'numpy>=1.26,<3')
+          if (-not (Test-Path $requirements)) {
+            throw "No requirements.txt at the repository root. It is the only list of what the services import; stage it with the services and build again."
           }
+          $packages = @('-r', $requirements)
 
           $dir = Join-Path $PWD 'runtime'
           New-Item -ItemType Directory -Force -Path $dir | Out-Null

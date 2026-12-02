@@ -25,6 +25,12 @@ both ship an app with no services.
 `Package.json` also copies `orion_radar.html`, `Modelfile`, `requirements.txt`
 and `voices.json` when present. `voices.json` there is 30,789,387 bytes.
 
+`requirements.txt` is now **required**: packaging stops if it is absent, and
+`desktop/scripts/fetch-runtime.mjs` installs that file into the bundled
+interpreter instead of a five-package guess. The guess is what produced an
+installer whose services died on `ImportError` while the app reported a port
+timeout.
+
 ## Option 1 — move the services into this repository
 
 Copy the three scripts, the HUD and its assets here, and make this repository

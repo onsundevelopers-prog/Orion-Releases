@@ -26,18 +26,6 @@ import { fileURLToPath } from 'node:url';
 const PYTHON = '3.11.18';
 const STANDALONE_TAG = '20261201';
 
-// The same set the Windows CI step falls back to when there is no
-// requirements.txt. Keeping these in step matters: an app that bundles an
-// interpreter but cannot import what its services need fails in front of a
-// user, not in the build.
-const CORE_PACKAGES = [
-  'websockets>=12,<16',
-  'pqcrypto>=0.3.4',
-  'cryptography>=42',
-  'pymodbus>=3.6',
-  'numpy>=1.26,<3',
-];
-
 const TRIPLES = {
   darwin: { arm64: 'aarch64-apple-darwin', x64: 'x86_64-apple-darwin' },
   linux: { arm64: 'aarch64-unknown-linux-gnu', x64: 'x86_64-unknown-linux-gnu' },
@@ -74,6 +62,23 @@ if (platform === 'win32') {
 const triple = TRIPLES[platform]?.[arch];
 if (!triple) {
   fail(`no interpreter is published for platform "${platform}" on arch "${arch}".`);
+}
+
+// The services import far more than the five packages that were once installed
+// here as a guess (the voice engine alone pulls mss, sounddevice, comtypes,
+// pycaw, faster-whisper and kokoro-onnx). Installing a subset produced a
+// runtime that started every script straight into an ImportError, which the app
+// then reported as a port timeout. There is exactly one list of what the
+// services need, and this is it — checked before anything is downloaded, so a
+// failed build cannot leave a half-populated runtime behind.
+const requirements = join(repository, 'requirements.txt');
+if (!existsSync(requirements)) {
+  fail(
+    'no requirements.txt at the repository root.\n' +
+      '       It is the only list of what the services import, so a runtime built\n' +
+      '       without it would start them straight into ImportError. Stage it with\n' +
+      '       the services (docs/engineering/BUNDLE_SERVICES.md) and build again.',
+  );
 }
 
 // Re-running a build must not download 26 MB again, but a runtime for the other
@@ -125,16 +130,10 @@ if (!existsSync(interpreter)) {
 }
 chmodSync(interpreter, 0o755);
 
-const requirements = join(repository, 'requirements.txt');
-const packages = existsSync(requirements) ? ['-r', requirements] : CORE_PACKAGES;
-if (!existsSync(requirements)) {
-  console.log('runtime: no requirements.txt at the repository root; installing the core service dependencies.');
-}
-
 try {
   execFileSync(
     interpreter,
-    ['-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', ...packages],
+    ['-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', '-r', requirements],
     { stdio: 'inherit' },
   );
 } catch {
@@ -161,7 +160,7 @@ writeFileSync(
       platform,
       arch,
       source: url,
-      packages: existsSync(requirements) ? [`-r ${requirements}`] : CORE_PACKAGES,
+      packages: [`-r ${requirements}`],
     },
     null,
     2,
