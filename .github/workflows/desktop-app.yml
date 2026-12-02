@@ -101,21 +101,31 @@ jobs:
       # staged here at a pinned revision rather than copied into this public
       # repository, which is described as holding installers only. See
       # docs/engineering/BUNDLE_SERVICES.md.
-      - name: Check the private core token is present
+      # Both settings are required. A default of main would let a tagged
+      # installer be built from whatever happened to be on main that day, which
+      # is the opposite of a reproducible release.
+      - name: Check the private core token and revision are set
         shell: bash
         env:
           CORE_TOKEN: ${{ secrets.ORION_CORE_TOKEN }}
+          CORE_REF: ${{ vars.ORION_CORE_REF }}
         run: |
+          missing=0
           if [ -z "$CORE_TOKEN" ]; then
             echo "::error::ORION_CORE_TOKEN is not set. Create a fine-grained token, or a deploy key, with read-only contents access to Jackal447/Orion-PQC-Core, and add it as the repository secret ORION_CORE_TOKEN."
-            exit 1
+            missing=1
           fi
+          if [ -z "$CORE_REF" ]; then
+            echo "::error::ORION_CORE_REF is not set. Set it to the tag or commit of Jackal447/Orion-PQC-Core this build should ship, as a repository variable. There is no default: an installer built from main cannot be reproduced from its own tag."
+            missing=1
+          fi
+          exit $missing
 
       - name: Check out the private core at a pinned revision
         uses: actions/checkout@v4
         with:
           repository: Jackal447/Orion-PQC-Core
-          ref: ${{ vars.ORION_CORE_REF || 'main' }}
+          ref: ${{ vars.ORION_CORE_REF }}
           token: ${{ secrets.ORION_CORE_TOKEN }}
           path: .orion-core
 
@@ -123,7 +133,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for file in substation_plc.py orion_pqc_server.py alfred_voice.py orion_hud.html orion_radar.html Modelfile requirements.txt voices.json; do
+          # voices.json is deliberately absent: no file in the pinned core
+          # references that name, so shipping 30 MB of it was a guess. The voice
+          # clips the service does use live in voices/, which electron-builder
+          # does not copy today; if the voice service fails, the app now reports
+          # its exit code rather than a port timeout.
+          for file in substation_plc.py orion_pqc_server.py alfred_voice.py orion_hud.html orion_radar.html Modelfile requirements.txt; do
             if [ -f ".orion-core/$file" ]; then
               cp ".orion-core/$file" "./$file"
               echo "staged $file"
