@@ -12,3 +12,6 @@
 
 __pycache__/
 *.pyc
+
+# A local copy of the private core, staged for a build (never committed).
+.orion-core/

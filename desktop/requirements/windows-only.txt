@@ -1,0 +1,12 @@
+# Packages that only work on Windows.
+#
+# `requirements.txt` is one list shared by both installers, because the services
+# are one codebase. Two of its entries are Windows COM bindings: `pycaw` is the
+# Windows audio-session API and `comtypes` is the COM plumbing it needs. pip on
+# macOS cannot build them, and even a successful install would fail at import,
+# so the macOS runtime installs everything except what is named here.
+#
+# Add a package to this file only when it genuinely cannot be installed or
+# imported anywhere but Windows. Anything else belongs in requirements.txt.
+comtypes
+pycaw

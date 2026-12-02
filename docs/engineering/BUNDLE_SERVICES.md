@@ -68,7 +68,20 @@ needed files out into the packaging checkout before electron-builder runs.
 
 ## Recommendation
 
-Option 2, pinned.
+Option 2, pinned. **Implemented** in `.github/workflows/desktop-app.yml`: the
+"Stage the services, HUD and requirements" step checks the private core out at
+`vars.ORION_CORE_REF` (default `main`, so set it to a tag or commit for a
+reproducible build) and copies the artefacts where electron-builder looks.
+
+It needs two repository settings:
+
+| Name | Kind | What it is |
+|---|---|---|
+| `ORION_CORE_TOKEN` | secret | Read-only contents access to `Jackal447/Orion-PQC-Core` (fine-grained token or deploy key) |
+| `ORION_CORE_REF` | variable | Tag or commit to build from; must be the revision whose code you want to ship |
+
+The step fails with an actionable message when the secret is absent rather than
+letting `checkout` fail with an auth error.
 
 The reason is not convenience. This repository is public and says the source
 stays private; Option 1 silently reverses that, and no packaging improvement is

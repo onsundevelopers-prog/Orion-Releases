@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { readExclusions, splitRequirements } from './requirements.mjs';
 
 // Pinned so a build is reproducible and a broken upstream release cannot change
 // what ships. 3.11 matches the embeddable Windows interpreter.
@@ -81,6 +82,21 @@ if (!existsSync(requirements)) {
   );
 }
 
+// Windows installs the whole list. Every other platform drops the names in
+// requirements/windows-only.txt: pip cannot build the Windows COM bindings that
+// pycaw and comtypes need, and a successful install of them would still fail at
+// import. The exclusions are a file, not a guess, so they can be reviewed.
+const exclusions =
+  platform === 'win32'
+    ? []
+    : readExclusions(readFileSync(join(desktop, 'requirements', 'windows-only.txt'), 'utf8'));
+const { install, skipped } = splitRequirements(readFileSync(requirements, 'utf8'), exclusions);
+if (skipped.length > 0) {
+  console.log(`runtime: skipping Windows-only packages on ${platform}: ${skipped.join(', ')}`);
+}
+const platformRequirements = join(tmpdir(), `orion-requirements-${platform}-${arch}.txt`);
+writeFileSync(platformRequirements, `${install.join('\n')}\n`, 'utf8');
+
 // Re-running a build must not download 26 MB again, but a runtime for the other
 // architecture is not reusable: it is copied into the bundle as-is.
 if (existsSync(marker) && existsSync(interpreter)) {
@@ -133,7 +149,7 @@ chmodSync(interpreter, 0o755);
 try {
   execFileSync(
     interpreter,
-    ['-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', '-r', requirements],
+    ['-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', '-r', platformRequirements],
     { stdio: 'inherit' },
   );
 } catch {
@@ -161,6 +177,7 @@ writeFileSync(
       arch,
       source: url,
       packages: [`-r ${requirements}`],
+      skippedWindowsOnly: skipped,
     },
     null,
     2,

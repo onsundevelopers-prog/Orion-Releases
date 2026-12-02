@@ -95,6 +95,51 @@ jobs:
         run: |
           if command -v python3 >/dev/null 2>&1; then python3 build/generate-icons.py; else python build/generate-icons.py; fi
 
+      # The installer is only as useful as what goes into it: three Python
+      # services, the HUD, and the dependency list the packaged interpreter is
+      # installed from. They live in the private core repository, so they are
+      # staged here at a pinned revision rather than copied into this public
+      # repository, which is described as holding installers only. See
+      # docs/engineering/BUNDLE_SERVICES.md.
+      - name: Check the private core token is present
+        shell: bash
+        env:
+          CORE_TOKEN: ${{ secrets.ORION_CORE_TOKEN }}
+        run: |
+          if [ -z "$CORE_TOKEN" ]; then
+            echo "::error::ORION_CORE_TOKEN is not set. Create a fine-grained token, or a deploy key, with read-only contents access to Jackal447/Orion-PQC-Core, and add it as the repository secret ORION_CORE_TOKEN."
+            exit 1
+          fi
+
+      - name: Check out the private core at a pinned revision
+        uses: actions/checkout@v4
+        with:
+          repository: Jackal447/Orion-PQC-Core
+          ref: ${{ vars.ORION_CORE_REF || 'main' }}
+          token: ${{ secrets.ORION_CORE_TOKEN }}
+          path: .orion-core
+
+      - name: Stage the services, HUD and requirements
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in substation_plc.py orion_pqc_server.py alfred_voice.py orion_hud.html orion_radar.html Modelfile requirements.txt voices.json; do
+            if [ -f ".orion-core/$file" ]; then
+              cp ".orion-core/$file" "./$file"
+              echo "staged $file"
+            else
+              echo "::warning::$file is not in the pinned core revision."
+            fi
+          done
+
+          if [ ! -d .orion-core/hud ]; then
+            echo "::error::the pinned core revision has no hud/ directory, so the installer would ship without its interface."
+            exit 1
+          fi
+          rm -rf ./hud
+          cp -R .orion-core/hud ./hud
+          echo "staged hud/ ($(find ./hud -type f | wc -l) files)"
+
       # electron-builder ships the application, not an interpreter. Without this
       # the installed app can only find a Python the user happened to install,
       # and for most people there is none, so it would start and immediately
