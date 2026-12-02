@@ -24,11 +24,13 @@ const orbButton = document.getElementById('orbButton');
 const collapseButton = document.getElementById('collapse');
 const openAppButton = document.getElementById('openApp');
 
-const TINTS = {
-  online: [0.35, 0.84, 0.91],
-  connecting: [0.96, 0.77, 0.48],
-  thinking: [0.47, 0.75, 1.0],
-  offline: [0.58, 0.63, 0.67],
+// The orb keeps one Siri-like palette. State is carried by how much colour
+// survives and how fast the plasma moves, not by swapping to a different hue.
+const SATURATION = {
+  online: 1,
+  connecting: 0.55,
+  thinking: 1,
+  offline: 0.12,
 };
 
 const state = {
@@ -57,53 +59,107 @@ precision highp float;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uEnergy;
-uniform vec3 uTint;
+uniform float uSat;
 varying vec2 vUv;
+
+// Value noise and fbm. Cheap at this size, and it keeps the surface reading as
+// moving plasma instead of a couple of spinning gradients.
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += amp * vnoise(p);
+    p = vec2(p.x * 2.02 + 11.3, p.y * 2.02 + 7.7);
+    amp *= 0.5;
+  }
+  return v;
+}
+
+// Neighbouring stops differ by only a little hue, so no pair of them can blend
+// through mud (orange straight into blue lerps to brown).
+vec3 palette(float h) {
+  float t = fract(h);
+  if (t < 0.20) return mix(vec3(0.11, 0.49, 1.00), vec3(0.54, 0.36, 1.00), t / 0.20);
+  if (t < 0.40) return mix(vec3(0.54, 0.36, 1.00), vec3(1.00, 0.24, 0.55), (t - 0.20) / 0.20);
+  if (t < 0.58) return mix(vec3(1.00, 0.24, 0.55), vec3(1.00, 0.48, 0.66), (t - 0.40) / 0.18);
+  if (t < 0.72) return mix(vec3(1.00, 0.48, 0.66), vec3(1.00, 0.63, 0.17), (t - 0.58) / 0.14);
+  if (t < 0.86) return mix(vec3(1.00, 0.63, 0.17), vec3(1.00, 0.37, 0.66), (t - 0.72) / 0.14);
+  return mix(vec3(1.00, 0.37, 0.66), vec3(0.11, 0.49, 1.00), (t - 0.86) / 0.14);
+}
 
 void main() {
   vec2 p = vUv;
   float r = length(p);
-  float edge = 2.0 / min(uRes.x, uRes.y);
+  float edge = 4.0 / min(uRes.x, uRes.y);
 
-  // Radius of the ball, as a fraction of the half-window.
   float R = 0.64;
   float sphere = 1.0 - smoothstep(R - edge, R + edge, r);
 
-  // The glow lives strictly *outside* the ball and dies well before the window
-  // edge: zero inside (otherwise it washes the sphere flat and hides the
-  // shading), peak at the rim, nothing past 0.94 (so the window never cuts it).
-  float halo = smoothstep(R - 0.02, R + 0.06, r) * (1.0 - smoothstep(R + 0.10, 0.94, r)) * 0.34;
+  // The bloom lives strictly outside the ball and dies by 0.95, so the window
+  // edge never cuts it and it never washes the sphere itself.
+  float bloom = smoothstep(R - 0.02, R + 0.05, r) * (1.0 - smoothstep(R + 0.06, 0.95, r)) * 0.42;
 
-  if (sphere <= 0.001 && halo <= 0.002) {
+  if (sphere <= 0.001 && bloom <= 0.002) {
     gl_FragColor = vec4(0.0);
     return;
   }
 
-  // A sphere normal faked from the flat disc keeps the highlight convincing at
-  // small sizes without any geometry.
-  vec3 n = vec3(p, sqrt(max(0.0, 1.0 - r * r)));
-  vec3 light = normalize(vec3(-0.45, 0.72, 0.55));
-  float diffuse = max(0.0, dot(n, light));
-  float rim = pow(clamp(1.0 - n.z, 0.0, 1.0), 2.1);
+  vec2 q = p / R;
+  float z = sqrt(max(0.0, 1.0 - dot(q, q)));
+  float ang = atan(q.y, q.x);
+  float spin = uTime * (0.5 + 0.7 * uEnergy);
+  float qr = length(q);
 
-  float angle = atan(p.y, p.x);
-  float swirl = sin(angle * 3.0 + r * 9.0 - uTime * 0.85) * 0.5 + 0.5;
-  float veins = smoothstep(0.58, 1.0, swirl) * (0.30 + 0.70 * rim);
+  float domain = fbm(q * 0.85 + vec2(spin * 0.12, -spin * 0.1));
+  float warp = fbm(q * 1.6 + vec2(spin * 0.3, -spin * 0.22));
+  float ribbons = sin(ang * 2.0 + (1.0 - z) * 2.6 + warp * 3.6 - uTime);
+  // The angular band fades out at the centre, where its arms would meet at a
+  // point and read as a drawn star rather than plasma.
+  float mask = smoothstep(0.02, 0.44, qr);
+  float flow = fbm(q * 2.1 + vec2(ribbons * 0.28, -ribbons * 0.22));
 
-  vec3 core = vec3(0.020, 0.045, 0.062);
-  vec3 color = core;
-  color += diffuse * vec3(0.045, 0.095, 0.115);
-  color += rim * uTint * 0.95;
-  color += veins * uTint * 0.28;
-  color += uTint * uEnergy * 0.35 * rim;
+  float hue = 0.37
+    + (flow - 0.5) * 0.8
+    + (domain - 0.5) * 0.55
+    + ribbons * 0.10 * mask
+    + q.x * 0.10
+    + uTime * 0.015;
+  vec3 base = palette(hue);
 
-  float sphereAlpha = sphere * (0.72 + 0.28 * rim);
-  vec3 haloColor = uTint * (0.55 + 0.45 * uEnergy);
+  vec3 n = vec3(q, z);
+  vec3 light = normalize(vec3(-0.42, 0.60, 0.68));
+  vec3 halfDir = normalize(light + vec3(0.0, 0.0, 1.0));
+  float diffuse = clamp(dot(n, light), 0.0, 1.0);
+  float spec = pow(clamp(dot(n, halfDir), 0.0, 1.0), 26.0);
+  float fres = pow(clamp(1.0 - z, 0.0, 1.0), 2.2);
 
-  // Premultiplied output, matching the canvas alpha mode. Alpha is clamped so
-  // rim and glow can never sum past opaque.
-  float alpha = min(1.0, sphereAlpha + halo);
-  vec3 premultiplied = color * sphereAlpha + haloColor * halo;
+  vec3 color = base * (0.42 + 0.9 * diffuse) + spec * 0.4 + base * fres * 0.55;
+
+  // Offline drains the colour rather than swapping palette, so the state stays
+  // readable while the sphere keeps its shape.
+  float luma = dot(color, vec3(0.3, 0.59, 0.11));
+  color = mix(vec3(luma), color, uSat);
+  float baseLuma = dot(base, vec3(0.3, 0.59, 0.11));
+  vec3 bloomColor = mix(vec3(baseLuma), base, uSat);
+
+  float bodyAlpha = sphere * (0.82 + 0.18 * fres);
+  float alpha = min(1.0, bodyAlpha + bloom);
+  vec3 premultiplied = color * bodyAlpha + bloomColor * bloom * 0.9;
 
   gl_FragColor = vec4(premultiplied, alpha);
 }
@@ -164,7 +220,7 @@ function initGl() {
       res: glContext.getUniformLocation(shaderProgram, 'uRes'),
       time: glContext.getUniformLocation(shaderProgram, 'uTime'),
       energy: glContext.getUniformLocation(shaderProgram, 'uEnergy'),
-      tint: glContext.getUniformLocation(shaderProgram, 'uTint'),
+      sat: glContext.getUniformLocation(shaderProgram, 'uSat'),
     };
 
     glContext.enable(glContext.BLEND);
@@ -192,17 +248,15 @@ function resize() {
   gl.viewport(0, 0, canvas.width, canvas.height);
 }
 
-let currentTint = TINTS.online.slice();
+let currentSat = SATURATION.online;
 
 function frame(now) {
   if (!gl) return;
   resize();
   const seconds = (now - startTime) / 1000;
 
-  const target = TINTS[state.tone] || TINTS.online;
-  for (let i = 0; i < 3; i += 1) {
-    currentTint[i] += (target[i] - currentTint[i]) * 0.06;
-  }
+  const target = SATURATION[state.tone] ?? SATURATION.online;
+  currentSat += (target - currentSat) * 0.06;
 
   const motion = state.reduceMotion ? 0 : 1;
   const idle = Math.sin(seconds * 1.05) * 0.06 + 0.08;
@@ -213,7 +267,7 @@ function frame(now) {
   gl.uniform2f(uniforms.res, canvas.width, canvas.height);
   gl.uniform1f(uniforms.time, seconds * motion);
   gl.uniform1f(uniforms.energy, active);
-  gl.uniform3f(uniforms.tint, currentTint[0], currentTint[1], currentTint[2]);
+  gl.uniform1f(uniforms.sat, currentSat);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
   requestAnimationFrame(frame);

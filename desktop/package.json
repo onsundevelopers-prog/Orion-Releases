@@ -1,7 +1,7 @@
 {
   "name": "orion-desktop",
   "productName": "Orion",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Orion PQC Core — desktop application",
   "main": "main/index.js",
   "author": "Orion",

@@ -94,12 +94,30 @@ body {
   inset: 13%;
   border-radius: 50%;
   display: none;
+  /* Matches the shader: white highlight over an iridescent disc, with the same
+     state behaviour through saturation. */
   background:
-    radial-gradient(circle at 34% 28%, rgb(var(--tint) / 0.55), transparent 52%),
-    radial-gradient(circle at 50% 55%, rgb(9 14 20), rgb(4 7 10) 72%);
+    radial-gradient(circle at 34% 28%, rgb(255 255 255 / 0.8), transparent 30%),
+    conic-gradient(
+      from 210deg,
+      #1b7cff,
+      #8a5cff,
+      #ff3d8b,
+      #ffa22b,
+      #ff5fa8,
+      #1b7cff
+    );
   box-shadow:
-    inset 0 0 18px rgb(var(--tint) / 0.22),
-    0 0 26px rgb(var(--tint) / 0.16);
+    inset 0 0 18px rgb(255 255 255 / 0.28),
+    0 0 28px rgb(150 120 255 / 0.5);
+}
+
+.stage[data-state='connecting'] .orb-fallback {
+  filter: saturate(0.55);
+}
+
+.stage[data-state='offline'] .orb-fallback {
+  filter: saturate(0.12);
 }
 
 .stage.no-webgl .orb-canvas {
