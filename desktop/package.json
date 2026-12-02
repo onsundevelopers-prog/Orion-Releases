@@ -11,18 +11,25 @@
     "sync:hud": "node scripts/sync-hud.mjs",
     "prestart": "npm run sync:hud",
     "start": "electron .",
-    "test": "node --test test/link.test.js test/ui.test.js",
+    "test": "node --test test/link.test.js test/ui.test.js && node scripts/check-services.mjs",
+    "check:services": "node scripts/check-services.mjs",
     "smoke": "electron . --smoke-test",
     "icons": "node scripts/generate-icons.mjs",
     "prepack:dir": "npm run sync:hud && node scripts/ensure-runtime.mjs",
     "pack:dir": "electron-builder --dir",
+    "postpack:dir": "node scripts/check-services.mjs",
     "predist:win": "npm run sync:hud && node scripts/ensure-runtime.mjs",
     "dist:win": "electron-builder --win",
+    "postdist:win": "node scripts/check-services.mjs",
     "dist:mac": "npm run sync:hud && node scripts/fetch-runtime.mjs && electron-builder --mac",
+    "postdist:mac": "node scripts/check-services.mjs",
     "dist:mac:arm64": "npm run sync:hud && node scripts/fetch-runtime.mjs --arch=arm64 && electron-builder --mac --arm64",
+    "postdist:mac:arm64": "node scripts/check-services.mjs",
     "dist:mac:x64": "npm run sync:hud && node scripts/fetch-runtime.mjs --arch=x64 && electron-builder --mac --x64",
+    "postdist:mac:x64": "node scripts/check-services.mjs",
     "predist:linux": "npm run sync:hud",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "postdist:linux": "node scripts/check-services.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -49,6 +56,13 @@
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "services",
+        "to": "app",
+        "filter": [
+          "*.py"
+        ]
+      },
       {
         "from": "../",
         "to": "app",
