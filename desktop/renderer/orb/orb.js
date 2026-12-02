@@ -65,8 +65,14 @@ void main() {
   float r = length(p);
   float edge = 2.0 / min(uRes.x, uRes.y);
 
-  float sphere = 1.0 - smoothstep(0.70 - edge, 0.70 + edge, r);
-  float halo = (1.0 - smoothstep(0.70, 1.02, r)) * 0.30;
+  // Radius of the ball, as a fraction of the half-window.
+  float R = 0.64;
+  float sphere = 1.0 - smoothstep(R - edge, R + edge, r);
+
+  // The glow lives strictly *outside* the ball and dies well before the window
+  // edge: zero inside (otherwise it washes the sphere flat and hides the
+  // shading), peak at the rim, nothing past 0.94 (so the window never cuts it).
+  float halo = smoothstep(R - 0.02, R + 0.06, r) * (1.0 - smoothstep(R + 0.10, 0.94, r)) * 0.34;
 
   if (sphere <= 0.001 && halo <= 0.002) {
     gl_FragColor = vec4(0.0);
@@ -94,8 +100,9 @@ void main() {
   float sphereAlpha = sphere * (0.72 + 0.28 * rim);
   vec3 haloColor = uTint * (0.55 + 0.45 * uEnergy);
 
-  // Premultiplied output, matching the canvas alpha mode.
-  float alpha = sphereAlpha + halo;
+  // Premultiplied output, matching the canvas alpha mode. Alpha is clamped so
+  // rim and glow can never sum past opaque.
+  float alpha = min(1.0, sphereAlpha + halo);
   vec3 premultiplied = color * sphereAlpha + haloColor * halo;
 
   gl_FragColor = vec4(premultiplied, alpha);
