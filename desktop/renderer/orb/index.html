@@ -54,14 +54,19 @@
             d="M100 22 Q100 100 178 100 Q100 100 100 178 Q100 100 22 100 Q100 100 100 22 Z"
             fill="var(--orb-paper, #EFEFEE)"
           />
-          <g class="orb-grain" clip-path="url(#orbDiscClip)">
-            <rect
-              width="200"
-              height="200"
-              fill="var(--orb-grain, #F6F6F4)"
-              filter="url(#orbGrainFilter)"
-              mask="url(#orbGrainMaskId)"
-            />
+          <!-- The clip sits on its own group so the disc stays still while the
+               grain turns inside it. Rotating the clipped group itself would
+               turn the clip too and expose the square edges of the rect. -->
+          <g clip-path="url(#orbDiscClip)">
+            <g class="orb-grain">
+              <rect
+                width="200"
+                height="200"
+                fill="var(--orb-grain, #F6F6F4)"
+                filter="url(#orbGrainFilter)"
+                mask="url(#orbGrainMaskId)"
+              />
+            </g>
           </g>
         </g>
       </svg>
