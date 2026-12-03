@@ -168,6 +168,10 @@ html[data-view='chat'] .orb-canvas {
 }
 
 html[data-view='chat'] .orb-hit {
+  /* The 52px stage scales its canvas to 46% about the bottom-right corner, so
+     the visible disc is ~24px there; the target follows it instead of covering
+     the panel corner behind it. */
+  inset: 55% 1% 1% 55%;
   cursor: default;
 }
 
