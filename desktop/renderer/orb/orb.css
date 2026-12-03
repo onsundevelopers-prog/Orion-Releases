@@ -98,15 +98,6 @@ body {
   background: transparent;
   cursor: pointer;
   padding: 0;
-  transition: transform 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-
-.orb-hit:hover {
-  transform: scale(1.045);
-}
-
-.orb-hit:active {
-  transform: scale(0.975);
 }
 
 .orb-hit:focus-visible {
@@ -180,9 +171,6 @@ html[data-view='chat'] .orb-hit {
   cursor: default;
 }
 
-html[data-view='chat'] .orb-hit:hover {
-  transform: none;
-}
 
 .panel-head {
   display: flex;
