@@ -182,6 +182,12 @@ html[data-view='chat'] .orb-hit {
   pointer-events: none;
 }
 
+html[data-view='chat'] .composer {
+  /* The badge sits in the bottom-right corner, so the send button stops short
+     of the painted disc instead of ending up underneath the mark. */
+  padding-right: 40px;
+}
+
 
 .panel-head {
   display: flex;
@@ -429,6 +435,12 @@ html[data-view='chat'] .orb-hit {
   align-items: center;
   gap: 8px;
   justify-content: space-between;
+}
+
+/* The `hidden` attribute is how the notice is closed, and `display: flex` above
+   would otherwise keep an empty bar on screen. */
+.notice[hidden] {
+  display: none;
 }
 
 .notice[data-tone='info'] {
