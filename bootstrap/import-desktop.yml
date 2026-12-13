@@ -1,0 +1,61 @@
+# Copy this file's contents into Orion-PQC-Core as
+# .github/workflows/import-desktop.yml, committed to the feat/desktop-app
+# branch. It runs once, copies desktop/ and the release workflow out of the
+# transfer branch, commits them, then does nothing on later pushes.
+#
+# It lives here rather than in .github/workflows on purpose: this repository is
+# a download host, and this action belongs in the destination repository.
+
+name: Import the desktop app
+
+on:
+  push:
+    branches: [feat/desktop-app]
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/desktop-app
+          fetch-depth: 0
+
+      - name: Copy desktop/ and the release workflow from the transfer branch
+        run: |
+          set -euo pipefail
+
+          if [ -d desktop ]; then
+            echo "desktop/ is already in this branch; nothing to import."
+            echo "SKIP=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          url="https://github.com/onsundevelopers-prog/Orion-Releases/archive/refs/heads/feat/desktop-app.zip"
+          curl -fsSL -o /tmp/source.zip "$url"
+          unzip -q /tmp/source.zip -d /tmp/source
+          root="$(find /tmp/source -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+          echo "Source: $root"
+          test -f "$root/desktop/main/index.js" || { echo "desktop/main/index.js missing from the archive."; exit 1; }
+          test -f "$root/.github/workflows/desktop-app.yml" || { echo "The release workflow is missing from the archive."; exit 1; }
+
+          cp -R "$root/desktop" ./desktop
+          # These are build output and local state; they must not be committed.
+          rm -rf desktop/node_modules desktop/release desktop/runtime
+          mkdir -p .github/workflows
+          cp "$root/.github/workflows/desktop-app.yml" .github/workflows/desktop-app.yml
+
+      - name: Commit the import
+        if: env.SKIP != 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "orion-import"
+          git config user.email "orion-import@users.noreply.github.com"
+          git add desktop .github/workflows/desktop-app.yml
+          git commit -m "Add the Orion desktop application"
+          git push origin HEAD:feat/desktop-app
