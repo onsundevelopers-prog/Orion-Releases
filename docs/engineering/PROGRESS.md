@@ -5,6 +5,37 @@ means a command was run in this workspace and its output is quoted in `TEST_RESU
 
 ---
 
+## 2026-12-13 · Assistant engine v2
+
+**Done**
+
+- Added `orion/`: provider routing (LM Studio, Ollama, any OpenAI-compatible endpoint,
+  local first), SQLite memory with BM25 retrieval and secret redaction, 35 validated tools
+  with workspace confinement and approvals, six agents with a tool loop and handoff,
+  durable scheduler, voice adapters, Windows computer driver, PQC adapter and a
+  dependency-free WebSocket server.
+- Wired the desktop: engine started by `backend.js`, streaming, tool and approval events,
+  a real status strip, approval bar, stop button and a model panel.
+- Fixed a real layout defect found by measuring the console in Chromium: hidden panes were
+  still laid out because `.pane { display: flex }` beat `[hidden]`.
+- Wrote `tests/` (63 tests) and two link protocol tests; documented
+  `docs/engineering/JARVIS_ENGINE.md`.
+
+**Verified**
+
+- `python3 -m unittest discover -s tests -t .` → 63 pass, 2 skipped (liboqs absent).
+- `cd desktop && npm test` → 16 pass.
+- `tests/test_integration.py` drives a real HTTP model, the engine, a WebSocket client, an
+  approval and a real file write.
+- Chromium at 1180×780: pane 970 px, status strip 918×32 in one row, no overflow.
+
+**Not verified**
+
+- Windows screen control, Electron windows, installers, PQC operations (library absent)
+  and any always-on wake-word loop.
+
+---
+
 ## 2026-12-02 · Phase One: repository intelligence
 
 **Done**

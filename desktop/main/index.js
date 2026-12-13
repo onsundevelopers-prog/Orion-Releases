@@ -18,7 +18,7 @@ const { Backend } = require('./backend');
 const { OrionLink } = require('./link');
 const windows = require('./windows');
 
-const COMMAND_URL = 'ws://127.0.0.1:8765';
+const COMMAND_URL = 'ws://127.0.0.1:8767';
 const SMOKE_TEST = process.argv.includes('--smoke-test');
 const TOGGLE_SHORTCUT = 'CommandOrControl+Shift+O';
 
@@ -56,6 +56,10 @@ function snapshot() {
       state: link ? link.state : 'offline',
       persona: link ? link.persona : 'alfred',
       pending: Boolean(link && link.pending),
+      activity: link && link.engineStatus ? link.engineStatus.activity || null : null,
+      agent: link && link.engineStatus ? link.engineStatus.agent || null : null,
+      engine: link ? link.engineStatus : null,
+      approval: link ? link.approval : null,
     },
     history: link ? link.history.slice(-250) : [],
     backendRunning: Boolean(backend && backend.pids.length > 0),
@@ -314,6 +318,18 @@ function registerIpc(refreshTray) {
     return true;
   });
 
+  ipcMain.handle('orion:approve', (_event, id, allow) => link.approve(id, allow));
+  ipcMain.handle('orion:cancel', () => link.cancel());
+  ipcMain.handle('orion:engine', (_event, type, payload) => {
+    const allowed = new Set([
+      'models', 'model.select', 'status', 'memory.list', 'memory.search', 'memory.save', 'memory.delete',
+      'tasks.list', 'tasks.add', 'tasks.remove', 'tasks.run', 'tasks.toggle',
+      'voice.status', 'voice.speak', 'voice.stop', 'security.status', 'config.get', 'config.set',
+    ]);
+    if (!allowed.has(String(type))) return false;
+    return link.request(type, payload);
+  });
+
   ipcMain.handle('backend:status', () => backend.status());
   ipcMain.handle('backend:start', () => startServices());
   ipcMain.handle('backend:stop', () => {
@@ -406,7 +422,7 @@ async function bootstrap() {
     historyFile: path.join(app.getPath('userData'), 'history.json'),
     onStatus: (status) => broadcast({ type: 'link', link: status }),
     onMessage: (message) => broadcast({ type: 'message', message }),
-    onEvent: (event) => broadcast({ type: 'event', event }),
+    onEvent: (event) => broadcast({ type: 'engine', event }),
   });
 
   const orbBounds = windows.normaliseOrbBounds(settings.get('orbPosition'));

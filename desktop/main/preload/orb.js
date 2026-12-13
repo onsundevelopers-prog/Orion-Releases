@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('orion', {
   openApp: (pane) => ipcRenderer.invoke('app:open', pane),
   sendCommand: (text) => ipcRenderer.invoke('orion:command', text),
   selectPersona: (id) => ipcRenderer.invoke('orion:persona', id),
+  approve: (id, allow) => ipcRenderer.invoke('orion:approve', id, allow),
+  cancel: () => ipcRenderer.invoke('orion:cancel'),
   startServices: () => ipcRenderer.invoke('backend:start'),
   retryLink: () => ipcRenderer.invoke('link:retry'),
   onPush: (handler) => subscribe('orion:push', handler),

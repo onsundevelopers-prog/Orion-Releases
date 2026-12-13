@@ -276,7 +276,7 @@ test('an offline service disables sending and explains why', async () => {
   assert.strictEqual(doc.getElementById('consoleSend').disabled, true);
   const status = doc.getElementById('consoleStatus');
   assert.strictEqual(status.hidden, false);
-  assert.match(status.textContent, /isn't answering on 127\.0\.0\.1:8765/);
+  assert.match(status.textContent, /isn't answering on 127\.0\.0\.1:8767/);
 
   const start = Array.from(status.querySelectorAll('button')).find((b) => b.textContent === 'Start services');
   assert.ok(start, 'the offline state offers to start the service');

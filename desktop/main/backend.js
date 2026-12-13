@@ -9,11 +9,14 @@ const { app } = require('electron');
 
 const C2_HOST = '127.0.0.1';
 const C2_PORT = 8765;
+const ENGINE_PORT = 8767;
 const STARTUP_TIMEOUT_MS = 45000;
 
-// Same order the shipped launcher uses: the simulator and the server first so
-// the HUD has telemetry by the time it connects, then the voice engine.
+// The assistant engine starts first: it is what the orb and the console talk
+// to. The legacy telemetry services stay optional, so a machine without them
+// still gets a working assistant instead of nothing at all.
 const SERVICES = [
+  { module: 'orion', args: ['serve'], log: 'engine', engine: true },
   { script: 'substation_plc.py', log: 'plc' },
   { script: 'orion_pqc_server.py', log: 'server' },
   { script: 'alfred_voice.py', log: 'voice' },
@@ -134,6 +137,8 @@ class Backend {
     }
     return {
       ...process.env,
+      ORION_HOME: process.env.ORION_HOME || dataDirectory(),
+      PYTHONPATH: appDirectory() + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : ''),
       HF_HOME: process.env.HF_HOME || huggingface,
       HF_HUB_CACHE: process.env.HF_HUB_CACHE || path.join(huggingface, 'hub'),
       HUGGINGFACE_HUB_CACHE: process.env.HUGGINGFACE_HUB_CACHE || path.join(huggingface, 'hub'),
@@ -145,13 +150,22 @@ class Backend {
   async status() {
     const appDir = appDirectory();
     const python = findPython();
-    const scripts = SERVICES.map((service) => ({
-      name: service.script,
-      path: path.join(appDir, service.script),
-      present: fs.existsSync(path.join(appDir, service.script)),
-    }));
+    const scripts = SERVICES.map((service) => {
+      const target = service.module
+        ? path.join(appDir, service.module, '__main__.py')
+        : path.join(appDir, service.script);
+      return {
+        name: service.module ? `${service.module} (engine)` : service.script,
+        path: target,
+        present: fs.existsSync(target),
+      };
+    });
+    const engineOnline = await probePort(C2_HOST, ENGINE_PORT);
     return {
-      online: await probePort(),
+      online: engineOnline,
+      engineOnline,
+      telemetryOnline: await probePort(),
+      enginePort: ENGINE_PORT,
       host: C2_HOST,
       port: C2_PORT,
       python,
@@ -165,23 +179,29 @@ class Backend {
     };
   }
 
+  servicePath(service, appDir) {
+    return service.module
+      ? path.join(appDir, service.module, '__main__.py')
+      : path.join(appDir, service.script);
+  }
+
   async start() {
-    if (await probePort()) {
+    const already = await probePort(C2_HOST, ENGINE_PORT);
+    const appDir = appDirectory();
+    const available = SERVICES.filter((service) => fs.existsSync(this.servicePath(service, appDir)));
+    if (already) {
       this.lastError = null;
       return { ok: true, alreadyRunning: true, status: await this.status() };
+    }
+    if (available.length === 0) {
+      this.lastError = `The Orion engine was not found in ${appDir}.`;
+      return { ok: false, reason: 'no-scripts', message: this.lastError, status: await this.status() };
     }
 
     const python = findPython();
     if (!python) {
       this.lastError = 'No Python interpreter was found for the local services.';
       return { ok: false, reason: 'no-python', message: this.lastError, status: await this.status() };
-    }
-
-    const appDir = appDirectory();
-    const available = SERVICES.filter((service) => fs.existsSync(path.join(appDir, service.script)));
-    if (available.length === 0) {
-      this.lastError = `The Orion service scripts were not found in ${appDir}.`;
-      return { ok: false, reason: 'no-scripts', message: this.lastError, status: await this.status() };
     }
 
     const env = this.childEnv();
@@ -193,7 +213,10 @@ class Backend {
       try {
         const out = fs.openSync(stdout, 'a');
         const err = fs.openSync(stderr, 'a');
-        const child = spawn(python, ['-u', path.join(appDir, service.script)], {
+        const args = service.module
+          ? ['-u', '-m', service.module, ...(service.args || [])]
+          : ['-u', path.join(appDir, service.script)];
+        const child = spawn(python, args, {
           cwd: appDir,
           env,
           stdio: ['ignore', out, err],
@@ -218,14 +241,14 @@ class Backend {
 
     const deadline = Date.now() + STARTUP_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      if (await probePort()) {
+      if (await probePort(C2_HOST, ENGINE_PORT)) {
         this.lastError = null;
         return { ok: true, alreadyRunning: false, status: await this.status() };
       }
       await delay(400);
     }
 
-    this.lastError = `Orion started the services, but ${C2_HOST}:${C2_PORT} did not answer within ${STARTUP_TIMEOUT_MS / 1000}s.`;
+    this.lastError = `Orion started the services, but the engine on ${C2_HOST}:${ENGINE_PORT} did not answer within ${STARTUP_TIMEOUT_MS / 1000}s.`;
     return { ok: false, reason: 'timeout', message: this.lastError, status: await this.status() };
   }
 
@@ -252,4 +275,4 @@ class Backend {
   }
 }
 
-module.exports = { Backend, probePort, findPython, appDirectory, C2_HOST, C2_PORT };
+module.exports = { Backend, probePort, findPython, appDirectory, C2_HOST, C2_PORT, ENGINE_PORT, SERVICES };

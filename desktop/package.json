@@ -69,6 +69,13 @@
         ]
       },
       {
+        "from": "../orion",
+        "to": "app/orion",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
         "from": "runtime",
         "to": "runtime",
         "filter": [

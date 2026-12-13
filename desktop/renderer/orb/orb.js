@@ -30,6 +30,7 @@ const state = {
   tone: 'online',
   pending: false,
   messages: [],
+  stream: '',
   backendRunning: false,
   reduceMotion:
     new URLSearchParams(location.search).get('reduceMotion') === '1' ||
@@ -184,6 +185,59 @@ function hideNotice() {
   noticeEl.replaceChildren();
 }
 
+/* ------------------------------------------------------------ streaming --- */
+
+function clearStreaming() {
+  const node = document.getElementById('streamMsg');
+  if (node) node.remove();
+}
+
+function renderStreaming(text) {
+  let node = document.getElementById('streamMsg');
+  if (!node) {
+    node = document.createElement('div');
+    node.id = 'streamMsg';
+    node.className = 'msg';
+    node.dataset.role = 'assistant';
+    const speaker = document.createElement('div');
+    speaker.className = 'msg-speaker';
+    speaker.textContent = 'Orion';
+    const body = document.createElement('div');
+    body.className = 'msg-text';
+    node.append(speaker, body);
+    const thinking = messagesEl.querySelector('.thinking');
+    if (thinking) messagesEl.insertBefore(node, thinking);
+    else messagesEl.append(node);
+  }
+  node.querySelector('.msg-text').textContent = text;
+  scrollToEnd();
+}
+
+/* ------------------------------------------------------------- approval --- */
+
+function showApproval(request) {
+  noticeEl.replaceChildren();
+  noticeEl.dataset.tone = 'info';
+  noticeEl.hidden = false;
+  const label = document.createElement('span');
+  label.textContent = `Orion wants to run ${request.tool}.`;
+  const allow = document.createElement('button');
+  allow.type = 'button';
+  allow.textContent = 'Allow';
+  allow.addEventListener('click', () => {
+    bridge.approve(request.id, true);
+    hideNotice();
+  });
+  const deny = document.createElement('button');
+  deny.type = 'button';
+  deny.textContent = 'Deny';
+  deny.addEventListener('click', () => {
+    bridge.approve(request.id, false);
+    hideNotice();
+  });
+  noticeEl.append(label, allow, deny);
+}
+
 function renderComposerState() {
   const canSend = state.link === 'online' && !state.pending;
   sendButton.disabled = !canSend;
@@ -323,9 +377,33 @@ bridge.onPush((payload) => {
       break;
     case 'message':
       state.pending = false;
+      clearStreaming();
       recomputeTone();
       pushMessage(payload.message);
       break;
+    case 'engine': {
+      const event = payload.event || {};
+      const data = event.payload || {};
+      if (event.kind === 'delta') {
+        state.pending = true;
+        state.stream = (state.stream || '') + String(data.text || '');
+        recomputeTone();
+        if (state.view === 'chat') renderStreaming(state.stream);
+      } else if (event.kind === 'replace' || event.kind === 'done') {
+        state.pending = false;
+        state.stream = '';
+        clearStreaming();
+        recomputeTone();
+        if (state.view === 'chat') renderMessages();
+      } else if (event.kind === 'approval') {
+        showApproval(data);
+      } else if (event.kind === 'error') {
+        state.pending = false;
+        recomputeTone();
+        showNotice(String(data.message || 'The engine reported an error.'), 'error');
+      }
+      break;
+    }
     case 'layout':
       setView(payload.mode === 'chat' ? 'chat' : 'orb');
       break;

@@ -16,6 +16,9 @@ const state = {
   link: { state: 'offline', pending: false, persona: 'alfred' },
   history: [],
   backend: null,
+  engine: null,
+  stream: '',
+  approval: null,
   view: 'console',
   onboardStep: 0,
   check: { state: 'idle', text: '', detail: '' },
@@ -32,6 +35,21 @@ const el = {
   send: document.getElementById('consoleSend'),
   status: document.getElementById('consoleStatus'),
   clear: document.getElementById('clearHistory'),
+  stop: document.getElementById('consoleStop'),
+  approvalBar: document.getElementById('approvalBar'),
+  approvalText: document.getElementById('approvalText'),
+  approvalAllow: document.getElementById('approvalAllow'),
+  approvalDeny: document.getElementById('approvalDeny'),
+  chipModel: document.getElementById('chipModel'),
+  chipInference: document.getElementById('chipInference'),
+  chipVoice: document.getElementById('chipVoice'),
+  chipMic: document.getElementById('chipMic'),
+  chipSecurity: document.getElementById('chipSecurity'),
+  chipSchedule: document.getElementById('chipSchedule'),
+  chipAgent: document.getElementById('chipAgent'),
+  modelRefresh: document.getElementById('modelRefresh'),
+  modelActive: document.getElementById('modelActive'),
+  modelList: document.getElementById('modelList'),
   hudFrame: document.getElementById('hudFrame'),
   hudCover: document.getElementById('hudCover'),
   hudCoverText: document.getElementById('hudCoverText'),
@@ -74,8 +92,10 @@ function renderStatus() {
   el.connText.textContent = linkLabel();
   el.send.disabled = state.link.state !== 'online' || state.link.pending;
 
+  el.stop.hidden = !(state.link.state === 'online' && state.link.pending);
+
   if (state.link.state === 'offline') {
-    showConsoleStatus("Orion's local service isn't answering on 127.0.0.1:8765.", 'error', 'Start services', startServices);
+    showConsoleStatus("Orion's engine isn't answering on 127.0.0.1:8767.", 'error', 'Start services', startServices);
   } else if (state.link.state === 'connecting') {
     showConsoleStatus('Waiting for the local service…', 'info');
   } else {
@@ -155,8 +175,119 @@ function appendTurn(message) {
   if (state.history.some((entry) => entry.id && entry.id === message.id)) return;
   state.history.push(message);
   if (el.messages.querySelector('.conversation-empty')) el.messages.replaceChildren();
+  clearStreaming();
   el.messages.append(turnNode(message));
   el.messages.scrollTop = el.messages.scrollHeight;
+}
+
+/* ---------------------------------------------------------- live reply --- */
+
+function streamingNode() {
+  return document.getElementById('streamTurn');
+}
+
+function clearStreaming() {
+  state.stream = '';
+  const node = streamingNode();
+  if (node) node.remove();
+}
+
+function renderStreaming() {
+  let node = streamingNode();
+  if (!node) {
+    node = document.createElement('div');
+    node.id = 'streamTurn';
+    node.className = 'turn turn--stream';
+    node.dataset.role = 'assistant';
+    const speaker = document.createElement('div');
+    speaker.className = 'turn-speaker';
+    speaker.textContent = state.engine && state.engine.agent ? state.engine.agent : 'Orion';
+    const text = document.createElement('div');
+    text.className = 'turn-text';
+    node.append(speaker, text);
+    el.messages.append(node);
+  }
+  node.querySelector('.turn-text').textContent = state.stream;
+  el.messages.scrollTop = el.messages.scrollHeight;
+}
+
+/* ---------------------------------------------------------- system strip --- */
+
+function setChip(node, text, tone) {
+  node.textContent = text;
+  node.dataset.tone = tone || 'muted';
+}
+
+function renderEngine(engine) {
+  if (!engine) return;
+  const status = engine.status && typeof engine.status === 'object' ? engine.status : engine;
+  state.engine = status;
+
+  const model = status.model || {};
+  const active = model.active_model || model.preferred_model || '';
+  setChip(el.chipModel, active ? `Model ${active}` : 'Model not loaded', active ? 'ok' : 'error');
+  if (el.modelActive) {
+    el.modelActive.textContent = active
+      ? `${active} on ${model.active_provider || 'a local server'} · ${model.local ? 'local inference' : 'cloud inference'}`
+      : 'No model is answering. Start LM Studio on 127.0.0.1:1234 or Ollama on 127.0.0.1:11434.';
+  }
+
+  const inference = model.active_provider ? (model.local ? 'Local' : 'Cloud') : '—';
+  setChip(el.chipInference, `Inference ${inference}`, model.active_provider ? (model.local ? 'ok' : 'warn') : 'muted');
+
+  const voice = status.voice || {};
+  setChip(el.chipVoice, voice.tts ? `Voice ${voice.tts}` : 'Voice off', voice.tts ? 'ok' : 'warn');
+  setChip(el.chipMic, voice.stt ? (voice.listening ? 'Mic live' : 'Mic ready') : 'No mic', voice.stt ? 'ok' : 'warn');
+
+  const security = status.security || {};
+  setChip(el.chipSecurity, security.available ? 'PQC ready' : 'PQC unavailable', security.available ? 'ok' : 'warn');
+
+  const scheduler = status.scheduler || {};
+  setChip(el.chipSchedule, scheduler.running ? `${scheduler.count || 0} scheduled` : 'Scheduler off', scheduler.running ? 'ok' : 'warn');
+
+  const agent = status.agent || engine.agent;
+  const activity = status.activity || engine.activity;
+  setChip(el.chipAgent, activity ? `${agent ? agent + ' · ' : ''}${activity}` : 'Agent idle', activity ? 'ok' : 'muted');
+
+  renderProviders(status.providers || []);
+}
+
+function renderProviders(providers) {
+  if (!el.modelList || !Array.isArray(providers)) return;
+  el.modelList.replaceChildren();
+  for (const provider of providers) {
+    const item = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = provider.id;
+    const detail = document.createElement('span');
+    detail.textContent = provider.reachable
+      ? `${provider.model || 'no model loaded'} · ${provider.local ? 'local' : 'cloud'} · ${provider.latency_ms || 0} ms`
+      : provider.error || 'unreachable';
+    detail.dataset.tone = provider.reachable ? 'ok' : 'error';
+    item.append(name, detail);
+    el.modelList.append(item);
+  }
+  if (providers.length === 0) {
+    const item = document.createElement('li');
+    item.textContent = 'No providers are configured.';
+    el.modelList.append(item);
+  }
+}
+
+/* ------------------------------------------------------------ approval --- */
+
+function showApproval(request) {
+  if (!request || !request.id) return;
+  state.approval = request;
+  el.approvalBar.hidden = false;
+  el.approvalText.textContent = `Orion wants to run ${request.tool}. ${request.reason || ''}`;
+  el.approvalAllow.focus();
+}
+
+function hideApproval() {
+  state.approval = null;
+  el.approvalBar.hidden = true;
+  el.approvalText.textContent = '';
 }
 
 async function sendConsole() {
@@ -578,6 +709,26 @@ el.input.addEventListener('keydown', (event) => {
   }
 });
 
+el.stop.addEventListener('click', async () => {
+  await bridge.cancel();
+  state.link.pending = false;
+  renderStatus();
+});
+
+el.approvalAllow.addEventListener('click', async () => {
+  const request = state.approval;
+  hideApproval();
+  if (request) await bridge.approve(request.id, true);
+});
+
+el.approvalDeny.addEventListener('click', async () => {
+  const request = state.approval;
+  hideApproval();
+  if (request) await bridge.approve(request.id, false);
+});
+
+el.modelRefresh.addEventListener('click', () => bridge.engine('models'));
+
 el.clear.addEventListener('click', async () => {
   await bridge.clearHistory();
   state.history = [];
@@ -616,8 +767,68 @@ function applySnapshot(snapshot) {
   if (Array.isArray(snapshot.history)) state.history = snapshot.history.slice();
   if (snapshot.link) state.link = { ...state.link, ...snapshot.link };
   if (snapshot.settings) applySettings(snapshot.settings);
+  if (snapshot.link && snapshot.link.engine) renderEngine(snapshot.link.engine);
+  if (snapshot.link && snapshot.link.approval) showApproval(snapshot.link.approval);
   renderStatus();
   renderConversation();
+}
+
+function handleEngineEvent(event) {
+  if (!event || !event.kind) return;
+  const payload = event.payload || {};
+  switch (event.kind) {
+    case 'sent':
+      clearStreaming();
+      renderStatus();
+      break;
+    case 'delta':
+      state.link.pending = true;
+      state.stream += String(payload.text || '');
+      setChip(el.chipAgent, 'Orion is replying', 'ok');
+      renderStatus();
+      if (el.messages.querySelector('.conversation-empty')) el.messages.replaceChildren();
+      renderStreaming();
+      break;
+    case 'replace':
+      clearStreaming();
+      break;
+    case 'done':
+      state.link.pending = false;
+      clearStreaming();
+      hideApproval();
+      renderStatus();
+      break;
+    case 'tool':
+      if (payload.type === 'tool_start') {
+        setChip(el.chipAgent, `Running ${payload.tool}`, 'ok');
+      } else if (payload.type === 'tool_result') {
+        const outcome = payload.ok ? 'done' : 'failed';
+        setChip(el.chipAgent, `${payload.tool} ${outcome}`, payload.ok ? 'ok' : 'error');
+      } else if (payload.type === 'agent') {
+        setChip(el.chipAgent, `${payload.title || payload.name} is working`, 'ok');
+      }
+      break;
+    case 'approval':
+      showApproval(payload);
+      break;
+    case 'models':
+      renderProviders(payload.providers || []);
+      if (payload.active) renderEngine({ ...state.engine, model: payload.active, providers: payload.providers });
+      break;
+    case 'error':
+      state.link.pending = false;
+      renderStatus();
+      showConsoleStatus(String(payload.message || 'The engine reported an error.'), 'error');
+      break;
+    case 'security':
+      renderEngine({ ...state.engine, security: payload });
+      break;
+    case 'voice':
+      renderEngine({ ...state.engine, voice: { ...(state.engine && state.engine.voice), ...payload } });
+      break;
+    default:
+      break;
+  }
 }
 
 bridge.onPush((payload) => {
@@ -628,7 +839,9 @@ bridge.onPush((payload) => {
       break;
     case 'link':
       state.link.state = payload.link.state;
+      state.link.pending = Boolean(payload.link.pending);
       if (state.link.state !== 'online') state.link.pending = false;
+      if (payload.link.engine) renderEngine(payload.link.engine);
       renderStatus();
       if (state.view === 'hud') prepareHud();
       if (state.history.length === 0) renderConversation();
@@ -636,7 +849,11 @@ bridge.onPush((payload) => {
     case 'message':
       state.link.pending = false;
       renderStatus();
+      hideApproval();
       appendTurn(payload.message);
+      break;
+    case 'engine':
+      handleEngineEvent(payload.event);
       break;
     case 'pane':
       setPane(payload.pane);

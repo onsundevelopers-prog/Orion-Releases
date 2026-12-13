@@ -932,3 +932,90 @@ h1 {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---- assistant status, streaming and approvals (engine 2.0) ---- */
+
+.system-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 26px 10px;
+}
+
+.chip {
+  border: 1px solid rgba(120, 200, 220, 0.18);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: #94a6ad;
+  background: rgba(12, 18, 22, 0.6);
+  white-space: nowrap;
+}
+
+.chip[data-tone='ok'] {
+  color: #8fe0d0;
+  border-color: rgba(120, 220, 200, 0.35);
+}
+
+.chip[data-tone='warn'] {
+  color: #d9b477;
+  border-color: rgba(217, 180, 119, 0.32);
+}
+
+.chip[data-tone='error'] {
+  color: #e28f8f;
+  border-color: rgba(226, 143, 143, 0.35);
+}
+
+.turn--stream .turn-text::after {
+  content: '▍';
+  margin-left: 2px;
+  opacity: 0.7;
+  animation: orion-caret 1s steps(2, start) infinite;
+}
+
+@keyframes orion-caret {
+  to { opacity: 0; }
+}
+
+.approval-bar {
+  margin: 0 26px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(217, 180, 119, 0.35);
+  border-radius: 10px;
+  background: rgba(34, 28, 18, 0.72);
+  color: #e7d6b4;
+  font-size: 13px;
+}
+
+.model-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.model-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px;
+}
+
+.model-list li span[data-tone='ok'] { color: #8fe0d0; }
+.model-list li span[data-tone='error'] { color: #e28f8f; }
+
+/* The hidden attribute must win over the layout rules above. Without this a
+   .pane keeps `display:flex` and all three panes render side by side. */
+[hidden] {
+  display: none !important;
+}

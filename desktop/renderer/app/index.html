@@ -75,10 +75,31 @@
               <h1 data-view-name>Console</h1>
               <p class="pane-sub">One conversation, shared with the floating orb.</p>
             </div>
-            <button class="quiet" type="button" id="clearHistory">Clear</button>
+            <div class="row">
+              <button class="quiet" type="button" id="consoleStop" hidden>Stop</button>
+              <button class="quiet" type="button" id="clearHistory">Clear</button>
+            </div>
+          </div>
+
+          <div class="system-strip" id="systemStrip" aria-live="polite">
+            <span class="chip" id="chipModel" data-tone="muted">Model —</span>
+            <span class="chip" id="chipInference" data-tone="muted">Inference —</span>
+            <span class="chip" id="chipVoice" data-tone="muted">Voice —</span>
+            <span class="chip" id="chipMic" data-tone="muted">Mic —</span>
+            <span class="chip" id="chipSecurity" data-tone="muted">PQC —</span>
+            <span class="chip" id="chipSchedule" data-tone="muted">Tasks —</span>
+            <span class="chip" id="chipAgent" data-tone="muted">Agent —</span>
           </div>
 
           <div class="conversation" id="consoleMessages" role="log" aria-live="polite"></div>
+
+          <div class="approval-bar" id="approvalBar" hidden>
+            <span id="approvalText"></span>
+            <div class="row">
+              <button class="primary" type="button" id="approvalAllow">Allow</button>
+              <button class="quiet" type="button" id="approvalDeny">Deny</button>
+            </div>
+          </div>
 
           <div class="console-status" id="consoleStatus" hidden></div>
 
@@ -175,11 +196,20 @@
 
             <section class="card">
               <div class="card-head">
+                <h2>Model</h2>
+                <button class="quiet" type="button" id="modelRefresh">Refresh</button>
+              </div>
+              <p class="card-copy" id="modelActive">Not connected to the engine.</p>
+              <ul class="model-list" id="modelList"></ul>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
                 <h2>Local service</h2>
                 <button class="quiet" type="button" id="svcRefresh">Refresh</button>
               </div>
               <dl class="facts">
-                <div><dt>Endpoint</dt><dd id="factEndpoint">127.0.0.1:8765</dd></div>
+                <div><dt>Engine</dt><dd id="factEndpoint">127.0.0.1:8767</dd></div>
                 <div><dt>Status</dt><dd id="factStatus">—</dd></div>
                 <div><dt>Interpreter</dt><dd id="factPython" class="wrap">—</dd></div>
                 <div><dt>Application folder</dt><dd id="factAppDir" class="wrap">—</dd></div>

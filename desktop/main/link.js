@@ -24,6 +24,10 @@ class OrionLink {
     this.socket = null;
     this.state = 'idle';
     this.persona = 'alfred';
+    this.conversation = `conv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    this.engineStatus = null;
+    this.approval = null;
+    this.capabilities = [];
     this.retryDelay = 1000;
     this.retryTimer = null;
     this.saveTimer = null;
@@ -64,7 +68,14 @@ class OrionLink {
 
   setStatus(state, detail) {
     this.state = state;
-    this.onStatus({ state, detail: detail || null, persona: this.persona });
+    this.detailMessage = detail || null;
+    this.onStatus({
+      state,
+      detail: this.detailMessage,
+      persona: this.persona,
+      engine: this.engineStatus,
+      approval: this.approval,
+    });
   }
 
   connect() {
@@ -88,7 +99,10 @@ class OrionLink {
     socket.on('open', () => {
       this.retryDelay = 1000;
       this.setStatus('online');
+      // The engine also accepts the legacy hud_register shape, which is what
+      // older builds send. The hello upgrades this connection to streaming.
       this.raw({ type: 'hud_register' });
+      this.raw({ type: 'hello', conversation: this.conversation, title: 'Orion', token: process.env.ORION_TOKEN || '' });
     });
 
     socket.on('message', (data) => this.handleRaw(data));
@@ -160,6 +174,69 @@ class OrionLink {
 
   handleMessage(message) {
     switch (message.type) {
+      case 'hello_ack': {
+        this.conversation = String(message.conversation || this.conversation);
+        this.capabilities = Array.isArray(message.capabilities) ? message.capabilities : [];
+        if (message.status) this.noteStatus(message.status);
+        break;
+      }
+      case 'status': {
+        this.noteStatus(message);
+        break;
+      }
+      case 'assistant_delta': {
+        this.pending = this.pending || { at: Date.now() };
+        this.onEvent({ kind: 'delta', payload: { text: String(message.text || '') } });
+        break;
+      }
+      case 'assistant_replace': {
+        this.onEvent({ kind: 'replace', payload: {} });
+        break;
+      }
+      case 'assistant_done': {
+        this.pending = null;
+        this.approval = null;
+        this.onEvent({ kind: 'done', payload: { cancelled: Boolean(message.cancelled), text: String(message.text || '') } });
+        if (typeof message.text === 'string' && message.text.trim()) {
+          this.push({ role: 'assistant', speaker: 'ORION', text: message.text });
+        }
+        break;
+      }
+      case 'tool_start':
+      case 'tool_result':
+      case 'handoff':
+      case 'notification':
+      case 'agent': {
+        this.onEvent({ kind: 'tool', payload: message });
+        break;
+      }
+      case 'approval_request': {
+        this.approval = message;
+        this.onEvent({ kind: 'approval', payload: message });
+        break;
+      }
+      case 'token_required': {
+        this.setStatus('offline', message.message || 'The engine needs ORION_TOKEN.');
+        break;
+      }
+      case 'error': {
+        this.pending = null;
+        this.onEvent({ kind: 'error', payload: message });
+        this.setStatus(this.state, message.message || 'The engine reported an error.');
+        break;
+      }
+      case 'models': {
+        this.onEvent({ kind: 'models', payload: message });
+        break;
+      }
+      case 'memory':
+      case 'tasks':
+      case 'voice':
+      case 'security':
+      case 'config': {
+        this.onEvent({ kind: message.type, payload: message });
+        break;
+      }
       case 'feed': {
         const speaker = String(message.speaker || message.persona || 'ORION');
         const text = typeof message.text === 'string' ? message.text : '';
@@ -185,6 +262,35 @@ class OrionLink {
     }
   }
 
+  noteStatus(message) {
+    this.engineStatus = message;
+    const activity = typeof message.activity === 'string' ? message.activity : null;
+    this.onStatus({
+      state: this.state,
+      detail: this.detailMessage,
+      persona: this.persona,
+      activity,
+      agent: message.agent || null,
+      model: message.model || (message.active ? message.active : null),
+      engine: message,
+    });
+  }
+
+  approve(id, allow) {
+    if (!id) return false;
+    const sent = this.raw({ type: 'approve', id, allow: Boolean(allow) });
+    if (sent) this.approval = null;
+    return sent;
+  }
+
+  cancel() {
+    return this.raw({ type: 'cancel', conversation: this.conversation });
+  }
+
+  request(type, payload) {
+    return this.raw({ type, conversation: this.conversation, ...(payload || {}) });
+  }
+
   push(entry) {
     const record = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -204,9 +310,17 @@ class OrionLink {
     if (this.state !== 'online') {
       return { ok: false, reason: 'offline', message: 'Orion is not connected to its local service yet.' };
     }
-    const sent = this.raw({ type: 'command', text: command });
+    const sent = this.raw({
+      type: 'command',
+      text: command,
+      conversation: this.conversation,
+      // Only read access is granted up front. Every write and execute step
+      // reaches the user as an approval request.
+      permissions: ['read'],
+    });
     if (!sent) return { ok: false, reason: 'offline', message: 'The connection dropped before the command was sent.' };
     this.pending = { text: command, at: Date.now() };
+    this.onEvent({ kind: 'sent', payload: { text: command } });
     return { ok: true };
   }
 

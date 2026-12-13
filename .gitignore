@@ -5,6 +5,9 @@
 /upstream/
 /fold/
 
+# A reference clone of open-jarvis/OpenJarvis, used only to read its design.
+/.scratch/
+
 # Verification scratch: dependency trees (52 MB) and copies of private source
 # and personal imagery. The reproducible probe is the one file worth versioning.
 /proof/*

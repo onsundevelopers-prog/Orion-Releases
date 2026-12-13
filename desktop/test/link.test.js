@@ -197,3 +197,80 @@ test('persona selection reaches the server', async () => {
   link.stop();
   await server.close();
 });
+
+test('streams deltas and records one final assistant message', async () => {
+  const { file } = makeHistoryPath();
+  const { WebSocketServer } = require('ws');
+  const server = new WebSocketServer({ host: '127.0.0.1', port: PORT });
+  const received = [];
+  server.on('connection', (socket) => {
+    socket.on('message', (raw) => {
+      const message = JSON.parse(raw.toString());
+      received.push(message);
+      if (message.type === 'command') {
+        socket.send(JSON.stringify({ type: 'feed', speaker: 'USER', text: message.text }));
+        socket.send(JSON.stringify({ type: 'assistant_delta', text: 'Hello ' }));
+        socket.send(JSON.stringify({ type: 'assistant_delta', text: 'Sam' }));
+        socket.send(JSON.stringify({ type: 'assistant_done', text: 'Hello Sam' }));
+      }
+    });
+  });
+  await new Promise((resolve) => server.once('listening', resolve));
+
+  const events = [];
+  const link = new OrionLink({
+    url: URL,
+    historyFile: file,
+    onEvent: (event) => events.push(event),
+  });
+  link.connect();
+  assert.ok(await waitFor(() => link.state === 'online'));
+  assert.strictEqual(link.sendCommand('say hello').ok, true);
+  assert.ok(await waitFor(() => link.history.length === 2), 'the user turn and the answer are recorded');
+  assert.strictEqual(link.history[0].role, 'user');
+  assert.strictEqual(link.history[1].text, 'Hello Sam');
+  assert.strictEqual(link.pending, null, 'pending clears when the answer is done');
+
+  const deltas = events.filter((event) => event.kind === 'delta');
+  assert.strictEqual(deltas.length, 2, 'both deltas reach the windows');
+  assert.ok(events.some((event) => event.kind === 'done'));
+
+  const command = received.find((message) => message.type === 'command');
+  assert.deepStrictEqual(command.permissions, ['read'], 'only read access is granted up front');
+  assert.ok(received.some((message) => message.type === 'hello'), 'the link upgrades to the streaming protocol');
+
+  link.stop();
+  for (const client of server.clients) client.terminate();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+test('an approval request reaches the user and the answer is sent back', async () => {
+  const { file } = makeHistoryPath();
+  const { WebSocketServer } = require('ws');
+  const server = new WebSocketServer({ host: '127.0.0.1', port: PORT });
+  const received = [];
+  server.on('connection', (socket) => {
+    socket.on('message', (raw) => {
+      const message = JSON.parse(raw.toString());
+      received.push(message);
+      if (message.type === 'hello') {
+        socket.send(JSON.stringify({
+          type: 'approval_request', id: 'req-1', tool: 'fs.write', reason: 'fs.write wants write access', args: {},
+        }));
+      }
+    });
+  });
+  await new Promise((resolve) => server.once('listening', resolve));
+
+  const events = [];
+  const link = new OrionLink({ url: URL, historyFile: file, onEvent: (event) => events.push(event) });
+  link.connect();
+  assert.ok(await waitFor(() => events.some((event) => event.kind === 'approval')));
+  assert.strictEqual(link.approval.id, 'req-1');
+  assert.strictEqual(link.approve('req-1', true), true);
+  assert.ok(await waitFor(() => received.some((message) => message.type === 'approve' && message.id === 'req-1' && message.allow === true)));
+
+  link.stop();
+  for (const client of server.clients) client.terminate();
+  await new Promise((resolve) => server.close(resolve));
+});
